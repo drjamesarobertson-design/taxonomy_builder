@@ -1592,21 +1592,51 @@ export default function Grid({
     const refLevel = rowLevel === -1 ? contextMenu.level : rowLevel;
     const insertAt = position === 'above' ? idx : idx + 1;
 
-    // If the rows that would end up immediately either side of the new gap already have
-    // ASCII-adjacent codes at this level (e.g. "1" then "2", nothing able to fit between them),
-    // there's no obvious code left for the new row without recoding a neighbour too — worth
-    // flagging before creating a row that starts out in exactly that spot.
-    const above = insertAt > 0 ? rows[insertAt - 1] : undefined;
-    const below = insertAt < rows.length ? rows[insertAt] : undefined;
-    // James's report (2026-10-14): inserting below a row coded "1", where the next row is a
-    // shallower heading with nothing of its own at this level (padded with "." rather than a
-    // real code), was wrongly treated as "1" and "." being adjacent real neighbours with no room
-    // between them — blocking 2-9 from ever being used. The padding character means "no code
-    // here at all", not a real value to leave room around, so it's normalized to '' (no
-    // neighbour) here, same as a genuinely blank cell.
-    const aboveCode = above?.codes[refLevel] === paddingChar ? '' : (above?.codes[refLevel] ?? '');
-    const belowCode = below?.codes[refLevel] === paddingChar ? '' : (below?.codes[refLevel] ?? '');
-    const hasNeighboursBothWays = aboveCode !== '' && belowCode !== '';
+    // If the rows that would end up either side of the new gap already have ASCII-adjacent codes
+    // at this level (e.g. "1" then "2", nothing able to fit between them), there's no obvious
+    // code left for the new row without recoding a neighbour too — worth flagging before creating
+    // a row that starts out in exactly that spot.
+    //
+    // James's report (2026-12-01): checking only the IMMEDIATELY adjacent row missed a real,
+    // live-tested case — insert one blank row between codes "3" and "5" (fine, "4" fits), then
+    // insert a SECOND blank row right next to the first, still-uncoded one. That second insert's
+    // immediate neighbour is itself blank, so the old check saw "no real neighbour here" and
+    // skipped the gap check entirely — silently creating a second row in a gap that can only ever
+    // hold one new code between "3" and "5". Fixed by scanning past any already-blank (or not-
+    // yet-leveled) rows at this exact level to find the nearest row that actually HAS a code,
+    // in each direction, and counting every blank row crossed along the way — those all still
+    // need a code squeezed into the very same gap. A deeper DESCENDANT of a sibling (its own level
+    // is deeper than refLevel) doesn't carry its own distinct code at refLevel at all, so it's
+    // skipped over without counting or stopping the scan; a SHALLOWER row (a different parent's
+    // own heading) means the sibling group has ended, so the scan stops there with no bound on
+    // that side at all, same as if nothing existed there before this fix.
+    function scanForBoundingCode(startIdx: number, step: 1 | -1): { code: string | null; blankCount: number } {
+      let blankCount = 0;
+      for (let i = startIdx; i >= 0 && i < rows.length; i += step) {
+        const rowLvl = levelOf(rows[i]);
+        if (rowLvl !== -1 && rowLvl < refLevel) return { code: null, blankCount };
+        if (rowLvl !== -1 && rowLvl > refLevel) continue;
+        // James's report (2026-10-14): inserting below a row coded "1", where the next row is a
+        // shallower heading with nothing of its own at this level (padded with "." rather than a
+        // real code), was wrongly treated as "1" and "." being adjacent real neighbours with no
+        // room between them — blocking 2-9 from ever being used. The padding character means "no
+        // code here at all", not a real value to leave room around, so it's normalized to '' (no
+        // neighbour) here, same as a genuinely blank cell.
+        const raw = rows[i].codes[refLevel];
+        const normalized = raw === paddingChar ? '' : (raw ?? '');
+        if (normalized !== '') return { code: normalized, blankCount };
+        blankCount++;
+      }
+      return { code: null, blankCount };
+    }
+    const aboveScan = scanForBoundingCode(insertAt - 1, -1);
+    const belowScan = scanForBoundingCode(insertAt, 1);
+    const aboveCode = aboveScan.code ?? '';
+    const belowCode = belowScan.code ?? '';
+    const hasNeighboursBothWays = aboveScan.code !== null && belowScan.code !== null;
+    // Every already-blank row crossed while scanning in either direction will ALSO need a code
+    // squeezed into this exact same gap, same as the `count` new ones about to be inserted now.
+    const neededCount = aboveScan.blankCount + count + belowScan.blankCount;
 
     // James's ask (2026-10-14): once locked, adding a row (the one structural change still
     // possible) needs a mandatory reason first — see memoPrompt's own comment above.
@@ -1636,6 +1666,11 @@ export default function Grid({
     // character — never a false hard block for Lock Taxonomy, never a false soft nag either.
     const bothSingleChar = aboveCode.length <= 1 && belowCode.length <= 1;
 
+    // How many of `neededCount` were ALREADY sitting blank in this gap before this insert, versus
+    // the `count` new ones about to join them — only used to word the message accurately; the
+    // gap check itself always runs against the combined `neededCount`.
+    const existingBlanks = aboveScan.blankCount + belowScan.blankCount;
+
     // Lock Taxonomy: once locked, a new row can only go where a real code actually fits
     // between its two neighbours (e.g. "1"/"3" has room for "2"; "1"/"2" doesn't) — otherwise
     // it would force recoding an existing, possibly-protected neighbour, which locking exists
@@ -1644,13 +1679,15 @@ export default function Grid({
       locked &&
       hasNeighboursBothWays &&
       bothSingleChar &&
-      !hasCodeGap(aboveCode, belowCode, codeRestriction, paddingChar, count)
+      !hasCodeGap(aboveCode, belowCode, codeRestriction, paddingChar, neededCount)
     ) {
       setContextMenu(null);
       showValidationError(
-        count > 1
-          ? `There isn't room for ${count} new codes between "${aboveCode}" and "${belowCode}" at this level — inserting that many entries here would require renumbering an existing entry while the taxonomy is locked, which is not allowed.`
-          : `There is no available code between "${aboveCode}" and "${belowCode}" at this level — inserting a new entry here would require renumbering an existing entry while the taxonomy is locked, which is not allowed.`,
+        existingBlanks > 0
+          ? `There isn't room between "${aboveCode}" and "${belowCode}" at this level for ${neededCount} rows needing a code here (${existingBlanks} already waiting, plus ${count} new) while the taxonomy is locked — recoding an existing entry is not allowed.`
+          : count > 1
+            ? `There isn't room for ${count} new codes between "${aboveCode}" and "${belowCode}" at this level — inserting that many entries here would require renumbering an existing entry while the taxonomy is locked, which is not allowed.`
+            : `There is no available code between "${aboveCode}" and "${belowCode}" at this level — inserting a new entry here would require renumbering an existing entry while the taxonomy is locked, which is not allowed.`,
       );
       return;
     }
@@ -1660,15 +1697,23 @@ export default function Grid({
     // so a gap of exactly 1 ("1"/"3", room for a single "2") raised no warning at all when
     // inserting 3 rows at once, even though 2 of the 3 would have nowhere valid to go. Reusing
     // the same count-aware hasCodeGap the hard block above already uses fixes that.
+    //
+    // James's report (2026-12-01): and the count-aware check itself still missed a real case —
+    // see scanForBoundingCode's own comment above — fixed by checking against `neededCount`
+    // (new rows AND any already-blank ones sharing the same gap), not just `count`.
     const noGap =
-      hasNeighboursBothWays && bothSingleChar && !hasCodeGap(aboveCode, belowCode, codeRestriction, paddingChar, count);
+      hasNeighboursBothWays &&
+      bothSingleChar &&
+      !hasCodeGap(aboveCode, belowCode, codeRestriction, paddingChar, neededCount);
     if (noGap) {
       setContextMenu(null);
       setConfirmDialog({
         message:
-          count > 1
-            ? `There isn't a code gap wide enough for ${count} new rows between "${aboveCode}" and "${belowCode}" at this level — at least one will need recoding.`
-            : 'There is no gap in the codes to insert this row',
+          neededCount <= 1
+            ? 'There is no gap in the codes to insert this row'
+            : existingBlanks > 0
+              ? `There isn't a code gap wide enough between "${aboveCode}" and "${belowCode}" at this level for ${neededCount} rows needing a code here (${existingBlanks} already waiting, plus ${count} new) — at least one will need recoding.`
+              : `There isn't a code gap wide enough for ${count} new rows between "${aboveCode}" and "${belowCode}" at this level — at least one will need recoding.`,
         confirmLabel: 'Insert Anyway',
         defaultToCancel: true,
         onConfirm: doInsert,
