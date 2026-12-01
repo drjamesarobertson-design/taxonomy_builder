@@ -3546,6 +3546,15 @@ export default function Grid({
                             id={codeInputId(level, row.id)}
                             className="code-cell"
                             type="text"
+                            autoComplete="off"
+                            // James's report (2026-12-01): a blank single-character code cell in
+                            // a row that already has a real code in column 1 -- but never column
+                            // 1 itself, and never a row with no code anywhere -- popped a native,
+                            // empty-looking browser bubble that vanished on its own after a few
+                            // seconds. That's exactly the layout Chrome's own verification-code/
+                            // OTP-autofill heuristic looks for (one adjacent single-character box
+                            // already filled, the next ones still blank) -- autoComplete="off"
+                            // is the standard way to opt a field out of that.
                             maxLength={level === 0 ? column1CodeLength : 1}
                             style={level === 0 && column1CodeLength > 1 ? { width: `${column1CodeLength}ch` } : undefined}
                             value={row.codes[level] ?? ''}
