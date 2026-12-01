@@ -922,6 +922,21 @@ export default function Grid({
     // it doesn't have to already be the full configured length to be recognised while typing.
     const isPadding = char !== '' && [...char].every((c) => c === paddingChar);
 
+    // James's report (2026-12-01): a row with no description anywhere yet has no known level --
+    // there's no way to tell whether a code typed into it is a fresh, ascending sibling (its own
+    // level) or a repeated, inherited ancestor code (a future child's level), so the ascending-
+    // sibling check below necessarily has to guess, and guessed wrong here (James's own case: "1"
+    // repeating the row above, correct for a child-to-be, flagged as a duplicate sibling instead).
+    // Rather than guess either way, this is blocked outright until a description resolves which
+    // one it actually is -- same precedent as Fill Missing Codes' own "this row doesn't have a
+    // description yet" diagnosis, just one step earlier.
+    if (char !== '' && !isPadding && levelOf(rows[editIndex]) === -1) {
+      showValidationError(
+        "This row doesn't have a description yet, so Taxonomy Builder can't tell what code belongs here — type a description in first, then enter the code.",
+      );
+      return;
+    }
+
     if (char !== '' && ![...char].every((c) => isValidCodeChar(c))) {
       showValidationError('Invalid code. Valid codes are: ".", 0 to 9, A to Z, a to z');
       return;
