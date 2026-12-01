@@ -2032,6 +2032,18 @@ body.app-dark-theme .taxonomy-meta .purpose {
   font-size: 0.95rem;
 }
 
+/* James's ask (2026-12-01): a plain window.alert()/confirm() always carries the browser's own
+   "<domain> says" attribution, which can't be overridden -- replacing those with the app's own
+   dialog (MessageDialog.tsx) means branding this line ourselves instead. Deliberately understated
+   (smaller, muted, not bold) -- it's an attribution line, not the message itself. */
+.dialog-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #6b7280;
+  text-transform: none;
+}
+
 /* James's report: Auto Code's dialog, once it grew a second <select> (the gap-choice dropdown)
    stacked under the first, looked cramped — nothing gave a <select> any space of its own, so two
    in a row (or one right before the next <p>) sat flush against each other. Matches the same

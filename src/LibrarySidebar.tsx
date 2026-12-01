@@ -60,6 +60,10 @@ interface LibrarySidebarProps {
    * genuinely invisible, with nothing suggesting it had actually been added. Set to the newly
    * added entry's id right after a successful add; scrolls it into view once. */
   scrollToEntryId?: string | null;
+  /** James's ask (2026-12-01): error messages in here now go through the same "Taxonomy Builder
+   * says" dialog (and beep) as everywhere else, rather than a plain window.alert() -- the caller
+   * (App.tsx) owns that dialog's state, so this is how this component asks for one to show. */
+  onAlert: (message: string) => void;
 }
 
 interface ContextMenuState {
@@ -99,6 +103,7 @@ export default function LibrarySidebar({
   seedingStarterSamples,
   onBulkReplaceComplete,
   scrollToEntryId,
+  onAlert,
 }: LibrarySidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -330,7 +335,7 @@ export default function LibrarySidebar({
       const result = await applyReplacements(matches, (done, total) => setReplaceProgress({ done, total }));
       setReplaceResult(result);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Something went wrong replacing these entries.');
+      onAlert(err instanceof Error ? err.message : 'Something went wrong replacing these entries.');
     } finally {
       setReplaceProgress(null);
       setReplacePlan(null);
@@ -345,7 +350,7 @@ export default function LibrarySidebar({
     // clearer next step than a bare JSON-parse failure.
     const ext = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase();
     if (ext === 'xlsx' || ext === 'csv') {
-      alert(
+      onAlert(
         `This button is for a Library Backup (.json) file only. To bring in an edited .${ext} file ` +
           'like this one, use "Replace from Folder…" instead.',
       );
@@ -365,7 +370,7 @@ export default function LibrarySidebar({
         setImportSelection(new Set(bundle.entries.map((_, i) => i)));
       })
       .catch((err: unknown) => {
-        alert(err instanceof Error ? err.message : 'Could not read this file as a Library export.');
+        onAlert(err instanceof Error ? err.message : 'Could not read this file as a Library export.');
       });
   }
 
