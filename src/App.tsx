@@ -135,6 +135,15 @@ function alertWithBeep(message: string) {
   alert(message);
 }
 
+// James's report (2026-12-01): "Move to Work Area" out of the Library sidebar can pop its
+// "discard unsaved changes?" confirm() in a spot nowhere near the Library menu the click actually
+// came from (the browser's own choice, same as any alert()) -- same fix as alertWithBeep above,
+// just for confirm() instead.
+function confirmWithBeep(message: string): boolean {
+  playAlertBeep();
+  return confirm(message);
+}
+
 export default function App() {
   // James's ask: a small, always-visible "PR #nnn" tag so he can confirm — from inside the app
   // itself, without ever touching GitHub — that a refresh actually picked up the fix he was told
@@ -1139,7 +1148,7 @@ export default function App() {
   }
 
   function handleMoveToWorkArea(entry: LibraryEntry) {
-    if (dirty && !confirm('Discard unsaved changes to the current taxonomy and open this one from the Library?')) {
+    if (dirty && !confirmWithBeep('Discard unsaved changes to the current taxonomy and open this one from the Library?')) {
       return;
     }
     const opened = applyReadOnlyOverLimit(entry);
