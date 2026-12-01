@@ -100,6 +100,7 @@ import {
   type PlanLimits,
 } from './subscription';
 import ExpiredSubscriptionScreen from './ExpiredSubscriptionScreen';
+import { AlertDialog, ConfirmMessageDialog } from './MessageDialog';
 import './App.css';
 
 // James's report: a plain alert() can land visually wherever the browser happens to put it
@@ -130,21 +131,38 @@ function playAlertBeep() {
   }
 }
 
-function alertWithBeep(message: string) {
-  playAlertBeep();
-  alert(message);
-}
-
-// James's report (2026-12-01): "Move to Work Area" out of the Library sidebar can pop its
-// "discard unsaved changes?" confirm() in a spot nowhere near the Library menu the click actually
-// came from (the browser's own choice, same as any alert()) -- same fix as alertWithBeep above,
-// just for confirm() instead.
-function confirmWithBeep(message: string): boolean {
-  playAlertBeep();
-  return confirm(message);
-}
-
 export default function App() {
+  // James's ask (2026-12-01): a native alert()/confirm() always carries the browser's own
+  // "<domain> says" attribution line, which can't be overridden -- replacing both with the app's
+  // own MessageDialog (centered, branded "Taxonomy Builder says") fixes that AND the "pops up in
+  // a random corner" complaint these had already drawn, since a centered overlay can't land
+  // anywhere else. alertWithBeep keeps its old name/signature (a drop-in replacement for every
+  // existing alert() call site in this file); confirmWithBeep can no longer return a boolean the
+  // way window.confirm() did -- a React dialog's answer only ever arrives later, on its own
+  // click -- so every call site that used to read `if (!confirmWithBeep(...)) return;` now passes
+  // its "proceed" logic in as onConfirm instead.
+  const [appAlertMessage, setAppAlertMessage] = useState<string | null>(null);
+  const [appConfirmState, setAppConfirmState] = useState<{
+    message: string;
+    onConfirm: () => void;
+    confirmLabel?: string;
+    cancelLabel?: string;
+  } | null>(null);
+
+  function alertWithBeep(message: string) {
+    playAlertBeep();
+    setAppAlertMessage(message);
+  }
+
+  function confirmWithBeep(
+    message: string,
+    onConfirm: () => void,
+    options?: { confirmLabel?: string; cancelLabel?: string },
+  ) {
+    playAlertBeep();
+    setAppConfirmState({ message, onConfirm, ...options });
+  }
+
   // James's ask: a small, always-visible "PR #nnn" tag so he can confirm — from inside the app
   // itself, without ever touching GitHub — that a refresh actually picked up the fix he was told
   // to expect. VITE_PR_NUMBER is set at build time by the GitHub Pages deploy workflow, parsed
@@ -1148,9 +1166,16 @@ export default function App() {
   }
 
   function handleMoveToWorkArea(entry: LibraryEntry) {
-    if (dirty && !confirmWithBeep('Discard unsaved changes to the current taxonomy and open this one from the Library?')) {
+    if (dirty) {
+      confirmWithBeep('Discard unsaved changes to the current taxonomy and open this one from the Library?', () =>
+        proceedMoveToWorkArea(entry),
+      );
       return;
     }
+    proceedMoveToWorkArea(entry);
+  }
+
+  function proceedMoveToWorkArea(entry: LibraryEntry) {
     const opened = applyReadOnlyOverLimit(entry);
     // James's ask: an explicit pop-up the moment an oversized sample is opened, not just a
     // banner/tooltip easy to miss while attention is on the Library sidebar that was just
@@ -2343,7 +2368,10 @@ export default function App() {
       alertWithBeep('This taxonomy is locked and cannot be replaced by a CSV import.');
       return;
     }
-    if (project && hasAnyContent(project.rows) && !confirm('This will clear the existing table content — proceed?')) {
+    if (project && hasAnyContent(project.rows)) {
+      confirmWithBeep('This will clear the existing table content — proceed?', () =>
+        csvImportFileInputRef.current?.click(),
+      );
       return;
     }
     csvImportFileInputRef.current?.click();
@@ -2416,7 +2444,10 @@ export default function App() {
       alertWithBeep('This taxonomy is locked and cannot be replaced by a CSV import.');
       return;
     }
-    if (project && hasAnyContent(project.rows) && !confirm('This will clear the existing table content — proceed?')) {
+    if (project && hasAnyContent(project.rows)) {
+      confirmWithBeep('This will clear the existing table content — proceed?', () =>
+        separateCodeFileInputRef.current?.click(),
+      );
       return;
     }
     separateCodeFileInputRef.current?.click();
@@ -2464,7 +2495,10 @@ export default function App() {
       alertWithBeep('This taxonomy is locked and cannot be replaced by a CSV import.');
       return;
     }
-    if (project && hasAnyContent(project.rows) && !confirm('This will clear the existing table content — proceed?')) {
+    if (project && hasAnyContent(project.rows)) {
+      confirmWithBeep('This will clear the existing table content — proceed?', () =>
+        multiColumnDescFileInputRef.current?.click(),
+      );
       return;
     }
     multiColumnDescFileInputRef.current?.click();
@@ -2500,7 +2534,10 @@ export default function App() {
       alertWithBeep('This taxonomy is locked and cannot be replaced by a CSV import.');
       return;
     }
-    if (project && hasAnyContent(project.rows) && !confirm('This will clear the existing table content — proceed?')) {
+    if (project && hasAnyContent(project.rows)) {
+      confirmWithBeep('This will clear the existing table content — proceed?', () =>
+        flatCodeDescFileInputRef.current?.click(),
+      );
       return;
     }
     flatCodeDescFileInputRef.current?.click();
@@ -2751,7 +2788,14 @@ export default function App() {
   }
 
   function handleNewTaxonomy() {
-    if (project && dirty && !confirm('Discard the current taxonomy and start a new one?')) return;
+    if (project && dirty) {
+      confirmWithBeep('Discard the current taxonomy and start a new one?', proceedWithNewTaxonomy);
+      return;
+    }
+    proceedWithNewTaxonomy();
+  }
+
+  function proceedWithNewTaxonomy() {
     setProject(null);
     setLoadError(null);
     setCurrentLibraryEntryId(null);
@@ -2855,6 +2899,7 @@ export default function App() {
         seedingStarterSamples={seedingStarterSamples}
         onBulkReplaceComplete={refreshLibrary}
         scrollToEntryId={scrollToLibraryEntryId}
+        onAlert={alertWithBeep}
       />
       <div className="app">
       <div className="app-sticky-top" ref={setStickyTopEl}>
@@ -4521,6 +4566,20 @@ export default function App() {
       )}
       </div>
     </div>
+    {appAlertMessage && <AlertDialog message={appAlertMessage} onDismiss={() => setAppAlertMessage(null)} />}
+    {appConfirmState && (
+      <ConfirmMessageDialog
+        message={appConfirmState.message}
+        confirmLabel={appConfirmState.confirmLabel}
+        cancelLabel={appConfirmState.cancelLabel}
+        onConfirm={() => {
+          const { onConfirm } = appConfirmState;
+          setAppConfirmState(null);
+          onConfirm();
+        }}
+        onCancel={() => setAppConfirmState(null)}
+      />
+    )}
     {buildInfoTag}
     {updateBanner}
     </>
