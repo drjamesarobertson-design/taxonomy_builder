@@ -1034,11 +1034,24 @@ export default function Grid({
     // that path can call this with an unchanged value via forceOrderCheck) — scoped to
     // maxCharsHere > 1 so a single-character cell's behaviour is exactly what it always was,
     // never short-circuited by an earlier pass of the same value.
+    // James's report (2026-12-01): typing "1" into column 1 for a row whose own deepest content
+    // sits further right (a genuine child, e.g. its description is in column 2) was rejected as
+    // "codes should increase, lesser value is invalid" against the row ABOVE's own column-1 value
+    // -- but column 1 here isn't this row's own level at all, it's an ANCESTOR column, which is
+    // meant to simply repeat whatever its nearest real ancestor holds there (Insert Row's own
+    // comment: "ancestor levels genuinely share the same parent and are safe to inherit, but the
+    // new row's own level always needs a fresh, distinct code"). The ascending-sibling rule below
+    // only makes sense for a row's OWN level -- an ancestor column, for a row whose level is
+    // already known and genuinely deeper, is exempt from it entirely.
+    const rowOwnLevel = levelOf(rows[editIndex]);
+    const isAncestorColumnForThisRow = rowOwnLevel !== -1 && level < rowOwnLevel;
+
     const orderCheckKey = `${rowId}:${level}:${char}`;
     const alreadyOrderChecked = maxCharsHere > 1 && multiCharOrderCheckedRef.current.has(orderCheckKey);
     if (
       char !== '' &&
       !isPadding &&
+      !isAncestorColumnForThisRow &&
       (char !== oldValue || options?.forceOrderCheck) &&
       !options?.skipOrderCheck &&
       !alreadyOrderChecked &&
