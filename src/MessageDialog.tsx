@@ -12,6 +12,25 @@ function DialogTitle() {
   return <p className="dialog-title">Taxonomy Builder says</p>;
 }
 
+// James's report (2026-12-02): opening one of these from a text field's onBlur -- e.g. the
+// Library rename box's duplicate-name check -- played the beep but the dialog never visibly
+// appeared. Cause: clicking away from a focused input blurs it (synchronously opening this
+// dialog, via React's state update) BEFORE that same physical click's mouseup/click event has
+// finished dispatching; this dialog's full-viewport overlay now sits right under the cursor, so
+// that trailing click lands on the overlay and immediately dismisses it again, all within one
+// frame. Ignoring any click in the frame this dialog mounts fixes it -- a genuine click-away to
+// dismiss always arrives on a later frame, once the opening gesture's own click has finished.
+function useIgnoreOpeningClick() {
+  const ignoreRef = useRef(true);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      ignoreRef.current = false;
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return ignoreRef;
+}
+
 interface AlertDialogProps {
   message: ReactNode;
   onDismiss: () => void;
@@ -20,6 +39,7 @@ interface AlertDialogProps {
 /** Drop-in replacement for a plain window.alert() -- single OK button. */
 export function AlertDialog({ message, onDismiss }: AlertDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const ignoreOpeningClick = useIgnoreOpeningClick();
   useEffect(() => {
     // Focuses the (non-interactive) dialog itself, not the OK button -- so the dialog's own
     // appearance can't itself be mistaken for having focus-stolen a keystroke, while still
@@ -33,7 +53,13 @@ export function AlertDialog({ message, onDismiss }: AlertDialogProps) {
     dialogRef.current?.focus();
   }, []);
   return (
-    <div className="validation-overlay" onClick={onDismiss}>
+    <div
+      className="validation-overlay"
+      onClick={() => {
+        if (ignoreOpeningClick.current) return;
+        onDismiss();
+      }}
+    >
       <div ref={dialogRef} className="validation-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <DialogTitle />
         <p>{message}</p>
@@ -64,13 +90,20 @@ export function ConfirmMessageDialog({
   cancelLabel,
 }: ConfirmMessageDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const ignoreOpeningClick = useIgnoreOpeningClick();
   useEffect(() => {
     // See AlertDialog's own comment above -- same reasoning, Enter deliberately left to reach
     // App.tsx's global handler rather than absorbed here.
     dialogRef.current?.focus();
   }, []);
   return (
-    <div className="validation-overlay" onClick={onCancel}>
+    <div
+      className="validation-overlay"
+      onClick={() => {
+        if (ignoreOpeningClick.current) return;
+        onCancel();
+      }}
+    >
       <div ref={dialogRef} className="validation-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <DialogTitle />
         <p>{message}</p>
