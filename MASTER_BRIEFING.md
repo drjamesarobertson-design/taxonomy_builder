@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.21*
+*Version: v 1.22*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -8,16 +8,23 @@ he shares this with) rather than as an engineering log — for the detailed,
 round-by-round build history, see `PROGRESS.md`; for the original functional
 specification, see `CLAUDE.md`.*
 
-*Last updated: 2026-11-25 — Stage D (app-side tier enforcement) has now
-been tested live by James, round by round, with every bug found along the
-way fixed and confirmed working: the workflow-type gates, the Lock
-Taxonomy count cap, the Settings dialog's error handling, the Library
-entries cap, and — the biggest piece — the read-only-over-limit Library
-mode, which went through several rounds of real live-testing feedback
-before landing on its final shape (see §0). James's own words once the
-last round checked out: "That is it, well done." **Test: Expired-
-subscription screen is the one piece still held over, deliberately, for
-James to test tonight** — see §0/§6.*
+*Last updated: 2026-12-02 — **Stage D is now fully tested live and
+confirmed working, including the Expired-subscription screen** (James: a
+full live renewal through Stripe, logged back in cleanly). A further
+round of bug reports the same evening (a mis-sized code-gap check on
+Insert Row, a browser autofill heuristic mistaking the code grid for a
+one-time-passcode entry form, two edge cases in the ascending-code
+validation, and — at James's explicit request — every native
+`alert()`/`confirm()` pop-up in the app replaced with a custom "Taxonomy
+Builder says" dialog) are all fixed, deployed and confirmed (see §0).
+Two new commercial decisions from James, not yet built: a 30-day free
+trial is going ahead ("let us incorporate this in our design"); a
+discounted "Maintenance" tier for subscribers who are mostly maintaining
+locked taxonomies rather than building new ones is a real idea but
+deliberately deferred until there are actual subscribers to learn from
+(§4). Stage E (paid-subscriber report; starred-Library notifications) is
+next, alongside a still-open Library duplicate-name-detection regression
+(§6).*
 
 *Version history: v 1.01 — first version stamp applied to this file
 (2026-10-14). v 1.02 — same evening, after PRs #230–#235 (see §0): Promote/
@@ -213,7 +220,50 @@ scheduled for tonight.** Separately noted, not yet investigated (James
 called it out explicitly as "a separate issue," not something to action
 immediately): a Library duplicate-name-detection regression — caught a
 duplicate the first time it was tried, then let one through in a later,
-separate session.
+separate session. v 1.22 (2026-12-02) — **Test: Expired-subscription
+screen, tested live and confirmed working**: James set his own (already
+paid-tier) account's `current_period_end` to a past date directly in
+Supabase, hit the hard-block screen exactly as designed, renewed through
+a real Stripe Checkout (test mode), and was logged back in cleanly once
+the webhook processed it. **Stage D is now complete in full.** The same
+evening produced a further round of real bugs, each found, fixed,
+deployed and confirmed in turn: (1) Insert Row's gap-check only ever
+compared the row immediately above/below, so a second blank row inserted
+next to an already-blank one went through with no warning even though
+the gap (e.g. between codes "3" and "5") only had room for one --
+`scanForBoundingCode()` now walks past existing blanks to find the real
+bounding codes on each side and counts them all against the gap. (2) An
+empty, native-looking dark pop-up that auto-vanished after a few seconds,
+traced via a screen recording to Chrome/Edge's own verification-code/
+OTP-autofill heuristic (it only fired on a blank cell in columns 2+ on a
+row that already had a real code in column 1 -- exactly the shape of a
+partially-filled PIN entry) -- fixed with `autoComplete="off"` on every
+code cell. (3) Typing a code that correctly repeats an ancestor's value
+for a row whose description already places it deeper (a known child) was
+wrongly flagged as a duplicate sibling -- fixed by exempting a genuine
+ancestor column from the ascending-sibling check. (4) The same check on a
+row with NO description anywhere yet (so its real level is unknowable)
+is, per James's explicit answer, now blocked outright with a "type a
+description in first" message rather than guessing sibling-vs-child
+either way. (5) At James's request, after establishing a native
+`alert()`/`confirm()` can never be re-titled or repositioned by a page --
+a genuine browser security property, not a bug -- every one of the 10
+real native-dialog call sites in the app (12 `alert()` sites behind one
+shared helper, 1 `confirm()` site, 4 CSV-import confirms, 1 discard-and-
+start-new confirm, 3 Library import/replace error alerts) was replaced
+with a new shared `MessageDialog.tsx` (`AlertDialog`/
+`ConfirmMessageDialog`), titled "Taxonomy Builder says" and centred,
+deliberately left OUT of the ~70 pre-existing `.validation-dialog` forms
+elsewhere (Settings, Login, Pricing, Help, etc.) that never had this
+problem. Two new commercial decisions, not yet built: James had a Stripe
+meeting on their standard 30-day free-trial support and wants it
+incorporated into the tier design; separately, he's considering a
+discounted long-term "Maintenance" tier (small new-taxonomy caps, full
+Insert-Row/Mark-as-Delete on locked taxonomies) for subscribers who've
+finished building and are just maintaining what's already live in their
+ERP -- deliberately deferred until there are real subscribers to learn
+from, needing no architecture work now since every plan's limits already
+live as ordinary Supabase data, not hardcoded.
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -252,15 +302,32 @@ redundant tagline paragraph removed.
 
 **Stage D (app-side tier enforcement), 2026-11-25 — built in full, then
 tested live by James round by round, with every bug found along the way
-fixed, redeployed and reconfirmed.** See the version history entry above
-(v 1.20) for the original five-sub-piece breakdown (D1–D5b), and v 1.21
-for the full list of live-testing fixes — including a significant,
-James-directed scope widening of the read-only-over-limit mode to cover
-every Library entry, not just starter samples. James's own words once the
-last round checked out: "That is it, well done." **One piece deliberately
-held over: Test: Expired-subscription screen, scheduled for tonight.**
-Also noted, separately and not yet investigated: a Library duplicate-name
-detection regression (§6).
+fixed, redeployed and reconfirmed. Now complete in full, 2026-12-02.**
+See the version history entry above (v 1.20) for the original five-sub-
+piece breakdown (D1–D5b), v 1.21 for the first round of live-testing
+fixes (including the James-directed scope widening of the read-only-
+over-limit mode to cover every Library entry, not just starter samples),
+and v 1.22 for the Expired-subscription screen's own live confirmation
+plus a further five bug fixes from that same evening (an Insert Row
+gap-check gap, a browser autofill heuristic, two ascending-code edge
+cases, and the full native-`alert()`/`confirm()`-to-custom-dialog
+conversion). James's own words once Stage D's last round checked out:
+"That is it, well done" — and, on the Expired-subscription screen
+itself, "that works correctly." Also noted, separately and not yet
+investigated: a Library duplicate-name detection regression (§6).
+
+**Two new commercial decisions from James (2026-12-02), neither built
+yet:** a 30-day free trial, going ahead ("let us incorporate this in our
+design") — Stripe supports this natively (`trial_period_days`), and the
+scenario James was worried about (a trial-tier taxonomy too big once the
+trial ends) is already handled by the read-only-over-limit mode above.
+Separately, a discounted "Maintenance" tier for subscribers who've
+finished building and are just maintaining what's live in their ERP
+(small new-taxonomy caps, full Insert Row/Mark as Delete on locked
+taxonomies) — a real idea, but deliberately deferred until there are
+actual subscribers to learn from; needs no architecture work now, since
+every plan's limits already live as ordinary, James-editable Supabase
+data (§4).
 
 **Stripe Stage B walkthrough, 2026-11-24 (same day as the planning round
 below) — done live, step by step:** account created; Stripe Tax enabled in
@@ -1067,6 +1134,34 @@ something to try to enforce in code before they exist.
 - **Beta tester override**: a hidden tier/flag giving full tier-equivalent
   access at no charge, explicitly still excluded from the supervisor-only
   Edit Help capability regardless of that override.
+- **30-day free trial, agreed 2026-12-02, not yet built**: James had a
+  direct meeting with Stripe on this; Stripe supports it natively
+  (`trial_period_days` on the Checkout Session/subscription), so this is
+  a low-effort addition on our side, not new infrastructure. James's own
+  worry going in — a trial subscriber builds a large taxonomy at a high
+  tier, then reverts to a lower one once the trial ends and can't pay —
+  turned out already solved by the read-only-over-limit mode (above):
+  any taxonomy over the current plan's cap simply opens read-only with a
+  clear explanation, whoever owns it. Still to decide when this is
+  actually built: which tier(s) get offered on trial, and whether a
+  payment method is required upfront (Stripe supports both).
+- **"Maintenance" tier, raised 2026-12-02, deliberately deferred**:
+  James has had pushback on charging the full rate indefinitely once a
+  subscriber has finished building their taxonomies, locked them, and
+  loaded them into GL Builder/the ERP — at that point they're mostly
+  using Lock Taxonomy's own controlled-maintenance functions (Insert Row
+  with a reason, Mark as Delete) rather than the full feature set. His
+  idea: a long-term discount (he mentioned ~50%) on the core license
+  (Basic/Advanced/Enterprise), with a small new-taxonomy cap (he
+  mentioned 50 rows/3 columns) rather than full building capacity, while
+  Insert Row and Mark as Delete on already-locked taxonomies stay fully
+  available. James's own call: wait until there are actual subscribers
+  to learn from before deciding the exact numbers, rather than guess now
+  and redo it later. Flagged here only so it isn't forgotten — no
+  architecture work needed in advance, since every plan's limits (caps,
+  price, feature gates) already live as ordinary rows in
+  `subscription_plans`, not hardcoded; a future "Maintenance" tier is a
+  new row with its own numbers and its own Stripe price, not new code.
 - **When someone registers, the chosen tier is logged** at signup (a field
   on the existing `profiles` table or a new `subscriptions` table), kept
   in sync by the Stripe webhook once billing is live as the single system
@@ -1116,15 +1211,14 @@ infrastructure as the auth emails (see below).
    the renewal/expiry state machine and the staged reminder emails —
    **all done, 2026-11-25, tested live by James** — see §0.
 4. **Stage D — app-side enforcement** — **built in full, 2026-11-25, then
-   tested live by James and confirmed working** (bar one piece
-   deliberately held over — see below): the numeric caps (columns/rows/
-   Library entries/locked taxonomies) and the workflow-type gates
-   (reusing the existing `WORKFLOW_LEVELS`/Cubic Business Model
-   structure) wired to the live tier config; the read-only-over-limit
-   mode, which — after live-testing feedback — now applies to any
-   oversized Library entry regardless of ownership, not just starter
-   samples; the "subscription expired, renew here" hard-block screen,
-   **not yet tested live (held over for tonight at James's own request)**.
+   tested live by James and confirmed working end to end, 2026-12-02**:
+   the numeric caps (columns/rows/Library entries/locked taxonomies) and
+   the workflow-type gates (reusing the existing `WORKFLOW_LEVELS`/Cubic
+   Business Model structure) wired to the live tier config; the
+   read-only-over-limit mode, which — after live-testing feedback — now
+   applies to any oversized Library entry regardless of ownership, not
+   just starter samples; the "subscription expired, renew here"
+   hard-block screen, confirmed via a real Stripe test-mode renewal.
    See §0 for the full breakdown.
 5. **Stage E — reporting & notifications**: the paid-subscriber report; the
    starred-Library-update notification feature.
@@ -1390,8 +1484,30 @@ re-deriving any of this.
       starter samples, at James's explicit direction.
 - [x] ~~Run `supabase/0014_add_locked_taxonomy_count.sql`~~ — done,
       2026-11-25; the Lock Taxonomy count cap is tested live and working.
-- [ ] **Next (tonight, at James's own request):** test the one Stage D
-      piece still held over — the expired-subscription hard-block screen.
+- [x] ~~Test the Expired-subscription hard-block screen~~ — done,
+      2026-12-02: James set his own account's `current_period_end` to a
+      past date in Supabase, hit the hard-block screen, renewed through a
+      real Stripe test-mode Checkout, and was logged back in cleanly.
+      **Stage D is now complete in full.**
+- [x] ~~Fix Insert Row's gap-check missing existing blank rows sharing the
+      same code gap~~ — done, 2026-12-01/02.
+- [x] ~~Fix the empty autofill-style pop-up on code cells~~ — done,
+      2026-12-02 (`autoComplete="off"`, a Chrome/Edge OTP-autofill
+      heuristic, not an app bug).
+- [x] ~~Fix the ascending-code check wrongly applying to ancestor columns,
+      and block code entry on a description-less row with a clear
+      message~~ — done, 2026-12-02 (two related fixes).
+- [x] ~~Replace every native `alert()`/`confirm()` with a custom
+      "Taxonomy Builder says" dialog~~ — done, 2026-12-02, at James's
+      explicit request, after establishing a native dialog's "<domain>
+      says" attribution can't be overridden by any page.
+- [ ] Decide the free trial's exact mechanics when built (which tier(s)
+      are offered on trial; whether a payment method is required upfront)
+      — the scope decision itself ("incorporate this in our design") is
+      made; see §4.
+- [ ] Decide the "Maintenance" tier's exact numbers (discount %, new-
+      taxonomy caps) once there are actual subscribers to learn from —
+      deliberately deferred, not forgotten; see §4.
 - [ ] Investigate a Library duplicate-name detection regression James
       flagged as a separate issue during Stage D testing (2026-11-25): it
       caught a duplicate name the first time, then let one through in a
