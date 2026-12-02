@@ -502,7 +502,17 @@ export default function LibrarySidebar({
                 onBlur={commitRename}
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitRename();
+                  // Stops this same keystroke reaching App.tsx's global Enter handler too --
+                  // without it, that handler finds the brand-new duplicate-name AlertDialog
+                  // commitRename() just opened (already committed to the DOM by the time this
+                  // event finishes bubbling) and immediately clicks its OK button, dismissing it
+                  // within the same keypress -- the beep-but-no-pop-up James reported. Matches
+                  // the app's existing precedent (Add Columns' own picker) for a dialog that
+                  // owns its Enter outright rather than leaving it for that handler.
+                  if (e.key === 'Enter') {
+                    e.stopPropagation();
+                    commitRename();
+                  }
                   if (e.key === 'Escape') setRenamingId(null);
                 }}
               />

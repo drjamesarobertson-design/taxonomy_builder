@@ -18,6 +18,7 @@ import {
 import { codeInputId } from './domIds';
 import Tooltip from './Tooltip';
 import type { HelpTextMap } from './helpText';
+import { AlertDialog } from './MessageDialog';
 
 interface GuidanceBannerProps {
   project: TaxonomyProject;
@@ -38,6 +39,12 @@ interface GuidanceBannerProps {
 // stage machine and hands Grid whatever new settings/rows a transition produces.
 export default function GuidanceBanner({ project, onSettingsAndRowsChange, onExitGuidance, helpText, maxLevels }: GuidanceBannerProps) {
   const [confirmOverride, setConfirmOverride] = useState<{ message: string; onConfirm: () => void } | null>(null);
+  // James's report: on a flat taxonomy (every row at the same top level, no sub-items), Fill
+  // Codes and Pad Codes have nothing to do -- there's no ancestor column shallower than a row's
+  // own level to carry a code into, and no column deeper than it to pad -- so clicking either
+  // button silently did nothing, which read as the feature being broken rather than correctly
+  // finding no work to do. Flagged here so the click gets an explicit, honest answer instead.
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   // James's ask: asked at the end of every description column (not just after the first) so
   // the wizard supports more than two columns — see resolveAnotherColumn below.
   const [anotherColumnPrompt, setAnotherColumnPrompt] = useState(false);
@@ -267,11 +274,25 @@ export default function GuidanceBanner({ project, onSettingsAndRowsChange, onExi
   // look right, and safe to re-run any time afterwards since both only ever touch genuinely
   // blank cells.
   function handleFillCodes() {
-    onSettingsAndRowsChange(project.settings, fillCodesDown(rows));
+    const filled = fillCodesDown(rows);
+    const changed = filled.some((row, i) => row.codes.join('') !== rows[i].codes.join(''));
+    onSettingsAndRowsChange(project.settings, filled);
+    if (!changed) {
+      setNoticeMessage(
+        "Nothing to fill — Fill Codes carries a heading's own code down into its children's columns, and there's nothing blank for it to carry here. If this is a flat list with no sub-items, just type a code straight into each row's own column instead.",
+      );
+    }
   }
 
   function handlePadCodes() {
-    onSettingsAndRowsChange(project.settings, padCodes(rows, project.settings.paddingChar));
+    const padded = padCodes(rows, project.settings.paddingChar);
+    const changed = padded.some((row, i) => row.codes.join('') !== rows[i].codes.join(''));
+    onSettingsAndRowsChange(project.settings, padded);
+    if (!changed) {
+      setNoticeMessage(
+        "Nothing to pad — Pad Codes only fills in columns deeper than each row's own level, and there's nothing blank there to pad.",
+      );
+    }
   }
 
   function finishCoding() {
@@ -349,6 +370,8 @@ export default function GuidanceBanner({ project, onSettingsAndRowsChange, onExi
           </button>
         </Tooltip>
       </div>
+
+      {noticeMessage && <AlertDialog message={noticeMessage} onDismiss={() => setNoticeMessage(null)} />}
 
       {confirmOverride && (
         <div className="validation-overlay" onClick={() => setConfirmOverride(null)}>
