@@ -887,7 +887,8 @@ export default function App() {
   // Stage D3 fix: James's report -- the Library-entries cap message appeared as the generic
   // load-error banner elsewhere on the page while his attention was on this dialog, so it went
   // unnoticed. Shown inline in the dialog itself instead, same as a field-error in Settings.
-  const [libraryCapError, setLibraryCapError] = useState<string | null>(null);
+  // Also carries the duplicate-title error below (same dialog, same slot -- never both at once).
+  const [libraryFormError, setLibraryFormError] = useState<string | null>(null);
   // James's ask: let the taxonomy's name be adjusted right here, before it's saved to the
   // Library, rather than only after the fact via a separate rename — initialised from the
   // taxonomy's own current title each time the dialog opens.
@@ -1021,12 +1022,12 @@ export default function App() {
       // Already linked to a Library entry — never overwrite silently (James's report):
       // ask whether to update that same entry or park this as a new, separately-numbered
       // version alongside it.
-      setLibraryCapError(null);
+      setLibraryFormError(null);
       setShowLibraryOverwritePrompt(true);
     } else {
       setLibraryCategoryPrompt(LIBRARY_CATEGORIES[0]);
       setLibraryNamePrompt(project.title || '');
-      setLibraryCapError(null);
+      setLibraryFormError(null);
       setShowLibraryCategoryPrompt(true);
     }
   }
@@ -1042,15 +1043,39 @@ export default function App() {
     return ownEntries >= max;
   }
 
+  // James's ask: block adding or renaming a Library entry to a title that collides with one of
+  // the subscriber's own entries already under the same heading (case/whitespace-insensitive --
+  // "Chart of Accounts" and " chart of accounts " are the same collision). Scoped to the same
+  // category, same as the one-time 0006 dedupe cleanup's own (user_id, category, title) scoping,
+  // and excludes starter samples for the same reason the cap check does (D3: every tier sees the
+  // full starter-sample Library regardless of size, so it's never party to a subscriber's own
+  // naming collisions). `excludeId` lets a rename check against every OTHER entry without
+  // tripping over its own unchanged title.
+  function libraryTitleTaken(title: string, category: LibraryCategory, excludeId?: string): boolean {
+    const normalized = title.trim().toLowerCase();
+    if (!normalized) return false;
+    return libraryEntries.some(
+      (e) =>
+        e.id !== excludeId &&
+        !e.isStarterSample &&
+        e.category === category &&
+        e.project.title.trim().toLowerCase() === normalized,
+    );
+  }
+
   function confirmAddToLibrary() {
     if (!project) return;
     if (libraryEntriesCapReached()) {
-      setLibraryCapError(
+      setLibraryFormError(
         `Your ${planLimits?.displayName ?? 'current'} plan allows up to ${planLimits?.maxLibraryEntries} Library entries of your own. Remove one first, or upgrade for more.`,
       );
       return;
     }
     const title = libraryNamePrompt.trim() || project.title;
+    if (libraryTitleTaken(title, libraryCategoryPrompt)) {
+      setLibraryFormError(`You already have a Library entry named "${title}" under ${libraryCategoryPrompt}. Choose a different name.`);
+      return;
+    }
     const namedProject = { ...project, title };
     addLibraryEntry(namedProject, libraryCategoryPrompt)
       .then((entry) => {
@@ -1088,7 +1113,7 @@ export default function App() {
   function confirmNewLibraryVersion() {
     if (!project || !currentLibraryEntryId) return;
     if (libraryEntriesCapReached()) {
-      setLibraryCapError(
+      setLibraryFormError(
         `Your ${planLimits?.displayName ?? 'current'} plan allows up to ${planLimits?.maxLibraryEntries} Library entries of your own. Remove one first, or upgrade for more.`,
       );
       return;
@@ -1096,7 +1121,12 @@ export default function App() {
     const linkedEntry = libraryEntries.find((e) => e.id === currentLibraryEntryId);
     const category = linkedEntry?.category ?? LIBRARY_CATEGORIES[0];
     const { project: versioned, versionLabel } = bumpFileVersion(project, 'library');
-    const newProject = { ...versioned, title: `${stripLibraryVersionSuffix(versioned.title)}${versionLabel}` };
+    const newTitle = `${stripLibraryVersionSuffix(versioned.title)}${versionLabel}`;
+    if (libraryTitleTaken(newTitle, category, currentLibraryEntryId)) {
+      setLibraryFormError(`You already have a Library entry named "${newTitle}" under ${category}. Rename that entry first, then try New Version again.`);
+      return;
+    }
+    const newProject = { ...versioned, title: newTitle };
     addLibraryEntry(newProject, category)
       .then((entry) => {
         setProject(newProject);
@@ -4170,13 +4200,19 @@ export default function App() {
                 type="text"
                 className="library-name-input"
                 value={libraryNamePrompt}
-                onChange={(e) => setLibraryNamePrompt(e.target.value)}
+                onChange={(e) => {
+                  setLibraryNamePrompt(e.target.value);
+                  setLibraryFormError(null);
+                }}
               />
             </label>
             <select
               className="library-category-select"
               value={libraryCategoryPrompt}
-              onChange={(e) => setLibraryCategoryPrompt(e.target.value as LibraryCategory)}
+              onChange={(e) => {
+                setLibraryCategoryPrompt(e.target.value as LibraryCategory);
+                setLibraryFormError(null);
+              }}
             >
               {LIBRARY_CATEGORIES.map((category) => (
                 <option key={category} value={category}>
@@ -4184,7 +4220,7 @@ export default function App() {
                 </option>
               ))}
             </select>
-            {libraryCapError && <p className="field-error">{libraryCapError}</p>}
+            {libraryFormError && <p className="field-error">{libraryFormError}</p>}
             <div className="confirm-dialog-actions">
               <button type="button" onClick={() => setShowLibraryCategoryPrompt(false)}>
                 Cancel
@@ -4203,7 +4239,7 @@ export default function App() {
         <div className="validation-overlay" onClick={() => setShowLibraryOverwritePrompt(false)}>
           <div className="validation-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <p>This taxonomy is already in the Library. Overwrite that entry, or keep it and save this as a new version?</p>
-            {libraryCapError && <p className="field-error">{libraryCapError}</p>}
+            {libraryFormError && <p className="field-error">{libraryFormError}</p>}
             <div className="confirm-dialog-actions">
               <button type="button" onClick={() => setShowLibraryOverwritePrompt(false)}>
                 Cancel
