@@ -226,7 +226,25 @@ export default function LibrarySidebar({
   function commitRename() {
     if (!renamingId) return;
     const title = renameValue.trim();
-    if (title) onRename(renamingId, title);
+    if (!title) {
+      setRenamingId(null);
+      return;
+    }
+    const renamedEntry = entries.find((e) => e.id === renamingId);
+    const normalized = title.toLowerCase();
+    const isDuplicate = entries.some(
+      (e) =>
+        e.id !== renamingId &&
+        !e.isStarterSample &&
+        e.category === renamedEntry?.category &&
+        e.project.title.trim().toLowerCase() === normalized,
+    );
+    if (isDuplicate) {
+      // Left in rename mode (not committed, not closed) so the user can fix the name in place.
+      onAlert(`There's already a Library entry named "${title}" under this heading. Choose a different name.`);
+      return;
+    }
+    onRename(renamingId, title);
     setRenamingId(null);
   }
 
