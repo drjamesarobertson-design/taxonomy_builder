@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.23*
+*Version: v 1.24*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -8,36 +8,45 @@ he shares this with) rather than as an engineering log — for the detailed,
 round-by-round build history, see `PROGRESS.md`; for the original functional
 specification, see `CLAUDE.md`.*
 
-*Last updated: 2026-12-03 — **Stage E is now mostly built and tested
-live**: the paid-subscriber report (a supervisor-only "Paid Subscribers"
-toolbar button plus a "new paid subscriber" banner, both confirmed
-working) and the starred-Library-update mechanism (a subscriber's
-existing copy of a starter sample can now be detected as stale and
-replaced in place via "Check for New Samples," and a copy whose source
-was un-starred or deleted now gets an explicit Keep/Remove choice
-instead of being left to silently carry on) — both confirmed live, with
-one real bug found and fixed along the way (the supervisor's own 26
-starter-sample originals were wrongly listing themselves as "new").
-**Only the actual email-notification piece (Stage E's other half —
-telling subscribers an update exists, via the existing Resend/pg_net
-infrastructure) is still to be built — see §6.** The Library duplicate-
-name-detection "regression" flagged in Stage D testing turned out to be
-no regression at all: investigation found no duplicate-title check had
-ever existed anywhere in the codebase (what James saw the first time
-was almost certainly the unrelated entries-cap message) — a real
-duplicate-title check has now been built from scratch and confirmed
-working. Also fixed this session, all confirmed live: Fill Codes/Pad
-Codes silently doing nothing on a flat taxonomy now show an explicit
-"nothing to do" notice instead; picking "Numeric Only" in the wizard now
-opens the real Auto Code dialog instead of leaving every code blank; a
-duplicate-name dialog opened from a keyboard Enter press was
-self-dismissing within the same keystroke (fixed); and alpha mnemonic
-"Suggest Codes" could strand a row with literally no valid ascending
-code available (fixed) — the wizard's coding prompt now also offers a
-"Systematic Gap-Coding" choice alongside Mnemonic. Two commercial
-decisions from James, still not yet built: a 30-day free trial is going
-ahead; a discounted "Maintenance" tier is a real idea but deliberately
-deferred until there are actual subscribers to learn from (§4).*
+*Last updated: 2026-12-03 — **Stage E is now fully built and tested
+live, both halves**: the paid-subscriber report, the starred-Library-
+update subscriber-facing mechanism (pull an update in, or Keep/Remove a
+copy whose source was un-starred or deleted), and now also the
+supervisor-facing **email notification** — a "Notify Subscribers of
+Update" context-menu action on any starred entry, emailing everyone who
+holds a copy via the same Resend/pg_net infrastructure already used for
+sign-up and renewal-reminder emails. **Stage E is complete.** The
+Library duplicate-name-detection "regression" flagged in Stage D
+testing turned out to be no regression at all — no duplicate-title
+check had ever existed anywhere in the codebase — a real one has been
+built from scratch, and a genuine bug in it (a starred entry's own
+exclusion, copied from an unrelated cap-check's reasoning, let it slip
+past the collision check) has since been found live and fixed. Three
+further live bugs found and fixed this session: the items-per-level
+warning fired at exactly 7 entries (the ideal count itself, not past
+it) and could require two Overrides for one edit, since two independent
+check sites shared the same wrong threshold; the landing menu's "View
+Pricing" link was effectively invisible against the dark background
+(wrong text colour); and — on review — the in-app Pricing panel itself
+was found to be a stale pre-Stripe mockup, never connected to the real,
+live `subscription_plans` pricing data, so James decided to drop the
+in-app prices entirely and point "View Pricing" at the website instead,
+once that's updated (Stage F). Also fixed and confirmed live earlier in
+the session: Fill Codes/Pad Codes silently doing nothing on a flat
+taxonomy now show an explicit "nothing to do" notice instead; picking
+"Numeric Only" in the wizard now opens the real Auto Code dialog instead
+of leaving every code blank; a duplicate-name dialog opened from a
+keyboard Enter press was self-dismissing within the same keystroke
+(fixed); and alpha mnemonic "Suggest Codes" could strand a row with
+literally no valid ascending code available (fixed) — the wizard's
+coding prompt now also offers a "Systematic Gap-Coding" choice alongside
+Mnemonic. Two commercial decisions from James, still not yet built: a
+30-day free trial is going ahead; a discounted "Maintenance" tier is a
+real idea but deliberately deferred until there are actual subscribers
+to learn from (§4). **Everything left on the open-items list (§6) is
+now either a decision only James can make, or blocked on an external
+party (Stripe Support) — there is no unstarted engineering work waiting
+on its own right now.***
 
 *Version history: v 1.01 — first version stamp applied to this file
 (2026-10-14). v 1.02 — same evening, after PRs #230–#235 (see §0): Promote/
@@ -337,7 +346,48 @@ every later sibling in that group too, rather than risking the same
 trap. At James's request, the wizard's coding-stage prompt also gained a
 third choice, "Systematic Gap-Coding," alongside Mnemonic and manual
 entry -- it opens the same Auto Code dialog, since Mnemonic can run dry
-on short or repetitive wording but Systematic never does.
+on short or repetitive wording but Systematic never does. v 1.24
+(2026-12-03, same day) — **Stage E completed: the email-notification
+half shipped and Library sidebar's own context menu now has a
+supervisor-only "Notify Subscribers of Update" item** on any starred
+entry -- confirms before sending (it emails real subscribers), then
+reports back how many were actually notified. Built as
+`supabase/0016_notify_starter_sample_update.sql`, reusing the exact
+pg_net + Vault Resend pattern already used for the sign-up and
+renewal-reminder emails (0008/0013) -- no new provider, no Edge
+Function. Further live-testing then surfaced four more real, fixed
+bugs: (1) the duplicate-title check James confirmed working the first
+time round was found to still have its own gap -- it excluded any
+starred/starter-sample entry from the collision check (copied from the
+unrelated entries-cap check's own exclusion, which is about counting
+toward a plan limit, not about name collisions), so editing a starred
+entry via "Resume Work in Progress" (which always drops its Library
+link) and re-saving it under its own unchanged name sailed straight
+past the check -- the exclusion is now gone. (2) The items-per-level
+soft warning (Section 6.7's "five to nine") fired the moment a segment
+reached exactly 7 entries -- its own stated ideal, not past it -- and
+could demand two separate Overrides for one single edit, since two
+independent copies of the same check (one for typing a code, one for
+finishing a description) shared the same wrong `>= 7` threshold; both
+now read `> 7`. (3) The landing menu's "View Pricing" link was
+essentially invisible, styled in a dark grey meant for a light
+background while sitting on the same dark navy section as the
+"Division/Location/..." heading list, which already uses a light
+colour for exactly this reason -- fixed to match. (4) Looking at that
+link together, James asked why the in-app Pricing panel shows pricing
+at all, given it doesn't match what's actually configured in Stripe --
+investigation found it's a static, pre-Stripe mockup (three
+never-renamed tiers, "Professional $19/mo", "Enterprise $79/mo") that
+was never connected to the real, live `subscription_plans` data driving
+every other price-aware part of the app. **James's decision: drop the
+in-app prices entirely** -- "View Pricing" will point at the website
+instead, once that page itself is updated (Stage F) with final dollar
+amounts; no further work on the in-app Pricing panel planned. With
+this, **every item remaining on the open-items list (§6) is now either
+a decision only James can make (free trial mechanics, Maintenance tier
+numbers, Outlook 365 Graph) or blocked on an external party (Stripe
+Support's "missing director" flag) -- there is no unstarted engineering
+work waiting on its own right now.**
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -1596,15 +1646,29 @@ re-deriving any of this.
       "Check for New Samples" now also surfaces a held copy whose source
       has been updated (replace in place) or removed/un-starred (Keep or
       Remove).
-- [ ] Build the starred-Library-update **email notification** (Stage E's
-      other, not-yet-built half, §4): when James updates a starter
-      sample, email the subscribers who hold a copy of it via the
-      existing Resend/pg_net infrastructure, pointing them at "Check for
-      New Samples" (now that it actually surfaces an update — see above).
+- [x] ~~Build the starred-Library-update **email notification**~~ — done,
+      2026-12-03: a supervisor-only "Notify Subscribers of Update"
+      context menu item, confirmed before sending, reporting back how
+      many were actually notified. **Stage E is now complete in full.**
+- [x] ~~Fix the duplicate-title check excluding starred entries~~ — done,
+      2026-12-03: a starred entry's own exclusion (copied from the
+      unrelated entries-cap check) let a duplicate past the collision
+      check; the exclusion is gone.
+- [x] ~~Fix the items-per-level warning firing at exactly 7 entries~~ —
+      done, 2026-12-03: two independent copies of the same check both
+      used `>= 7` instead of `> 7`, which also explained a report of
+      needing two separate Overrides for one edit.
+- [x] ~~Fix the invisible "View Pricing" link on the landing menu~~ —
+      done, 2026-12-03 (wrong text colour for the dark background it
+      sits on).
+- [x] ~~Decide what to do about the in-app Pricing panel showing stale,
+      never-connected pricing~~ — resolved, 2026-12-03: James decided to
+      drop the in-app prices entirely; "View Pricing" will point at the
+      website once Stage F updates it with final dollar amounts.
 - [ ] Update the WordPress pricing snippet to the new 4-tier structure once
       dollar amounts are final, then give James the WordPress publishing
       walkthrough for the first time, including the `REPLACE_WITH_CONTACT`
-      placeholder (Stage F, §4).
+      placeholder, and point "View Pricing" at it (Stage F, §4).
 - [ ] Decide whether/when to proceed with the Outlook 365 Microsoft Graph
       app registration (no blocker either way, independent of all of the
       above — see §4).
