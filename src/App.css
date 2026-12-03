@@ -2032,6 +2032,43 @@ body.app-dark-theme .taxonomy-meta .purpose {
   font-size: 0.95rem;
 }
 
+/* Stage E: PaidSubscribersPanel's own report dialog -- a plain table of rows needs real width,
+   unlike every other .validation-dialog use (a short message, a couple of buttons). Text-align
+   is reset to left since the default centered text (set on .validation-dialog itself, above)
+   reads badly in a table of names/emails. */
+.wide-report-dialog {
+  max-width: 48rem;
+  width: 90vw;
+  text-align: left;
+}
+
+.paid-subscribers-table-wrap {
+  max-height: 55vh;
+  overflow-y: auto;
+  margin-bottom: 1rem;
+}
+
+.paid-subscribers-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.paid-subscribers-table th,
+.paid-subscribers-table td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+
+.paid-subscribers-table th {
+  position: sticky;
+  top: 0;
+  background: #fff;
+  font-weight: 600;
+}
+
 /* James's ask (2026-12-01): a plain window.alert()/confirm() always carries the browser's own
    "<domain> says" attribution, which can't be overridden -- replacing those with the app's own
    dialog (MessageDialog.tsx) means branding this line ourselves instead. Deliberately understated
