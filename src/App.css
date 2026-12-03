@@ -202,6 +202,32 @@
   font-style: italic;
 }
 
+/* Stage E part 2: the "already have it, but updated" section of the same "Check for New
+   Samples" dialog -- a plain list, each row its own deliberate "Replace My Copy" action rather
+   than a checklist, since replacing is a per-entry decision, never a batch one. */
+.library-sample-updates {
+  text-align: left;
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.library-sample-updates-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.library-sample-updates-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.3rem 0;
+}
+
 .library-export-checklist-item-preview {
   text-align: left;
   max-height: 12rem;

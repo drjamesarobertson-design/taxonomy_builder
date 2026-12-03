@@ -35,6 +35,15 @@ interface LibrarySidebarProps {
    * empty) once onCheckForNewSamples has resolved, listing every starter sample this account
    * doesn't already have a copy of. */
   newSampleCandidates: LibraryEntry[] | null;
+  /** Stage E part 2 (James's ask): the already-held counterpart to newSampleCandidates -- starter
+   * samples the subscriber already has a copy of, but which James has since edited. Fetched in
+   * the same onCheckForNewSamples round trip, same null-while-closed convention. */
+  sampleUpdates: { sample: LibraryEntry; myEntry: LibraryEntry }[] | null;
+  onApplyStarterSampleUpdate: (myEntryId: string, sample: LibraryEntry) => void;
+  /** Non-null (the entry id being replaced) while one single update is being applied -- disables
+   * just that row's own button, never the whole dialog (each replace is its own deliberate,
+   * separately confirmed action, not a batch). */
+  applyingUpdateEntryId: string | null;
   /** True while the "Check for New Samples" request is in flight — James's report: with
    * ~25 samples to check against and nothing on screen saying so, a slow check looked like
    * nothing had happened, so a repeated click fired off another one underneath it. */
@@ -95,6 +104,9 @@ export default function LibrarySidebar({
   onImport,
   onSetStarterSample,
   newSampleCandidates,
+  sampleUpdates,
+  onApplyStarterSampleUpdate,
+  applyingUpdateEntryId,
   checkingNewSamples,
   onCheckForNewSamples,
   onImportNewSamples,
@@ -155,6 +167,12 @@ export default function LibrarySidebar({
   useEffect(() => {
     if (newSampleCandidates) setNewSampleSelection(new Set(newSampleCandidates.map((e) => e.id)));
   }, [newSampleCandidates]);
+  // Stage E part 2: which single update (if any) is awaiting its own explicit confirm before
+  // replacing that entry's content -- never a batch, since overwriting the subscriber's own
+  // edits to their copy is a real, per-entry consequence worth a deliberate confirm each time.
+  const [confirmUpdateTarget, setConfirmUpdateTarget] = useState<{ sample: LibraryEntry; myEntry: LibraryEntry } | null>(
+    null,
+  );
   // "View locked Taxonomies" (James's ask): a plain display filter, local to this component —
   // narrows every heading's list down to locked entries only, without touching what's actually
   // stored or how any other Library action works.
@@ -1017,6 +1035,8 @@ export default function LibrarySidebar({
             list.push(e);
             byCategory.set(e.category, list);
           });
+          const updates = sampleUpdates ?? [];
+          const nothingToShow = newSampleCandidates.length === 0 && updates.length === 0;
           return (
             <div className="validation-overlay" onClick={importNewSamplesProgress ? undefined : onCloseNewSamples}>
               <div className="validation-dialog library-export-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
@@ -1025,46 +1045,75 @@ export default function LibrarySidebar({
                     Adding sample {Math.min(importNewSamplesProgress.done + 1, importNewSamplesProgress.total)} of{' '}
                     {importNewSamplesProgress.total}… please wait.
                   </p>
-                ) : newSampleCandidates.length === 0 ? (
+                ) : nothingToShow ? (
                   <p>No new starter samples right now — you already have every one that's been marked.</p>
                 ) : (
                   <>
-                    <p>New starter sample taxonomies are available. Choose which to add to your Library:</p>
-                    <div className="library-export-select-all">
-                      <button
-                        type="button"
-                        onClick={() => setNewSampleSelection(new Set(newSampleCandidates.map((e) => e.id)))}
-                      >
-                        Select All
-                      </button>
-                      <button type="button" onClick={() => setNewSampleSelection(new Set())}>
-                        Select None
-                      </button>
-                    </div>
-                    <div className="library-export-checklist">
-                      {LIBRARY_CATEGORIES.filter((category) => (byCategory.get(category)?.length ?? 0) > 0).map(
-                        (category) => (
-                          <div key={category} className="library-export-checklist-group">
-                            <h4>{category}</h4>
-                            {byCategory.get(category)!.map((entry) => (
-                              <label key={entry.id} className="library-export-checklist-item library-new-sample-item">
-                                <input
-                                  type="checkbox"
-                                  checked={newSampleSelection.has(entry.id)}
-                                  onChange={() => toggleNewSampleSelection(entry.id)}
-                                />
-                                <span>
-                                  <span className="library-new-sample-title">{entry.project.title || '(untitled)'}</span>
-                                  {entry.project.purpose && (
-                                    <span className="library-new-sample-purpose"> — {entry.project.purpose}</span>
-                                  )}
-                                </span>
-                              </label>
-                            ))}
-                          </div>
-                        ),
-                      )}
-                    </div>
+                    {updates.length > 0 && (
+                      <div className="library-sample-updates">
+                        <p>
+                          {updates.length} starter sample{updates.length === 1 ? '' : 's'} you already have{' '}
+                          {updates.length === 1 ? 'has' : 'have'} been updated since you added{' '}
+                          {updates.length === 1 ? 'it' : 'them'}:
+                        </p>
+                        <ul className="library-sample-updates-list">
+                          {updates.map(({ sample, myEntry }) => (
+                            <li key={myEntry.id}>
+                              <span className="library-new-sample-title">{myEntry.project.title || '(untitled)'}</span>
+                              <button
+                                type="button"
+                                disabled={applyingUpdateEntryId === myEntry.id}
+                                onClick={() => setConfirmUpdateTarget({ sample, myEntry })}
+                              >
+                                {applyingUpdateEntryId === myEntry.id ? 'Replacing…' : 'Replace My Copy'}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {newSampleCandidates.length > 0 && (
+                      <>
+                        <p>New starter sample taxonomies are available. Choose which to add to your Library:</p>
+                        <div className="library-export-select-all">
+                          <button
+                            type="button"
+                            onClick={() => setNewSampleSelection(new Set(newSampleCandidates.map((e) => e.id)))}
+                          >
+                            Select All
+                          </button>
+                          <button type="button" onClick={() => setNewSampleSelection(new Set())}>
+                            Select None
+                          </button>
+                        </div>
+                        <div className="library-export-checklist">
+                          {LIBRARY_CATEGORIES.filter((category) => (byCategory.get(category)?.length ?? 0) > 0).map(
+                            (category) => (
+                              <div key={category} className="library-export-checklist-group">
+                                <h4>{category}</h4>
+                                {byCategory.get(category)!.map((entry) => (
+                                  <label key={entry.id} className="library-export-checklist-item library-new-sample-item">
+                                    <input
+                                      type="checkbox"
+                                      checked={newSampleSelection.has(entry.id)}
+                                      onChange={() => toggleNewSampleSelection(entry.id)}
+                                    />
+                                    <span>
+                                      <span className="library-new-sample-title">
+                                        {entry.project.title || '(untitled)'}
+                                      </span>
+                                      {entry.project.purpose && (
+                                        <span className="library-new-sample-purpose"> — {entry.project.purpose}</span>
+                                      )}
+                                    </span>
+                                  </label>
+                                ))}
+                              </div>
+                            ),
+                          )}
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
                 {!importNewSamplesProgress && (
@@ -1085,6 +1134,35 @@ export default function LibrarySidebar({
             </div>
           );
         })(),
+        document.body,
+      )}
+
+    {confirmUpdateTarget &&
+      createPortal(
+        <div className="validation-overlay" onClick={() => setConfirmUpdateTarget(null)}>
+          <div className="validation-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+            <p>
+              Replace your copy of "{confirmUpdateTarget.myEntry.project.title || '(untitled)'}" with the updated
+              version? Any changes you've made to your own copy will be lost — its name stays as you have it, just
+              the taxonomy content is replaced.
+            </p>
+            <div className="confirm-dialog-actions">
+              <button type="button" onClick={() => setConfirmUpdateTarget(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { myEntry, sample } = confirmUpdateTarget;
+                  setConfirmUpdateTarget(null);
+                  onApplyStarterSampleUpdate(myEntry.id, sample);
+                }}
+              >
+                Replace My Copy
+              </button>
+            </div>
+          </div>
+        </div>,
         document.body,
       )}
     </>
