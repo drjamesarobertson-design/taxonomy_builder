@@ -136,7 +136,16 @@ Deno.serve(async (req) => {
       // Carried onto the resulting Stripe Subscription object itself too, not just this one
       // Checkout Session -- the webhook mainly reacts to subscription events, so having
       // supabase_user_id directly there means it never has to cross-reference the session.
+      //
+      // James's ask (2026-12-03): a 30-day free trial on every paid tier, card required upfront
+      // (Stripe's own simplest default -- per the pricing spreadsheet he'd already supplied;
+      // "we can get more sophisticated once we start getting customers"). Stripe sets the
+      // resulting subscription's status to 'trialing' and current_period_end to the trial's end
+      // -- the app's own isExpired() (src/subscription.ts) only ever compares current_period_end
+      // against now, never the status string, so access is correctly granted through the trial
+      // with no other code change needed.
       subscription_data: {
+        trial_period_days: 30,
         metadata: { supabase_user_id: user.id, plan_key, billing_period: period },
       },
     });
