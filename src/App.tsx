@@ -66,6 +66,10 @@ import WorkflowMenu from './WorkflowMenu';
 import NewSignupsBanner from './NewSignupsBanner';
 import { listRecentSignups } from './signups';
 import type { SignupRecord } from './signups';
+import NewPaidSubscribersBanner from './NewPaidSubscribersBanner';
+import PaidSubscribersPanel from './PaidSubscribersPanel';
+import { listPaidSubscribers } from './paidSubscribers';
+import type { PaidSubscriberRecord } from './paidSubscribers';
 import Login from './Login';
 import ResetPassword from './ResetPassword';
 import { getSession, onAuthStateChange, signOut } from './auth';
@@ -838,6 +842,31 @@ export default function App() {
   function handleDismissNewSignups() {
     setNewSignups([]);
   }
+
+  // Stage E (James's ask): the same "new since you last checked" banner as newSignups above,
+  // for anyone who's become a paid subscriber -- "fresh" here means the subscriptions row's own
+  // updated_at advanced past the marker, which is the best available stand-in for "upgraded"
+  // (see paidSubscribers.ts's own comment on why there's no separate "became paid at" field).
+  const [newPaidSubscribers, setNewPaidSubscribers] = useState<PaidSubscriberRecord[]>([]);
+  useEffect(() => {
+    if (!supervisor) return;
+    const lastSeenAt = localStorage.getItem('taxonomy-builder-last-seen-paid-subscriber-at');
+    listPaidSubscribers()
+      .then((all) => {
+        const fresh = lastSeenAt ? all.filter((s) => s.updatedAt > lastSeenAt) : all;
+        setNewPaidSubscribers(fresh);
+        if (fresh.length > 0) {
+          const newest = fresh.reduce((max, s) => (s.updatedAt > max ? s.updatedAt : max), fresh[0].updatedAt);
+          localStorage.setItem('taxonomy-builder-last-seen-paid-subscriber-at', newest);
+        }
+      })
+      .catch((err) => console.error('Failed to load paid subscribers:', err));
+  }, [supervisor]);
+  function handleDismissNewPaidSubscribers() {
+    setNewPaidSubscribers([]);
+  }
+  // On-demand full report (Stage E) -- independent of the "what's new" banner above.
+  const [showPaidSubscribersPanel, setShowPaidSubscribersPanel] = useState(false);
 
   // Worksheet Guidance (process/convention guidance for building this taxonomy, as opposed to
   // the per-field help icons): collapsed to a short preview by default since it's expected to
@@ -3334,6 +3363,13 @@ export default function App() {
                 </button>
               </Tooltip>
             )}
+            {supervisor && (
+              <Tooltip field="btnPaidSubscribers" helpText={helpText}>
+                <button type="button" className="toolbar-alt" onClick={() => setShowPaidSubscribersPanel(true)}>
+                  Paid Subscribers
+                </button>
+              </Tooltip>
+            )}
             <Tooltip field="btnHelp" helpText={helpText}>
               <button type="button" className="toolbar-alt" onClick={() => setShowHelpPage(true)}>
                 Help
@@ -3392,6 +3428,9 @@ export default function App() {
       {!project && signOnStage === 'menu' && (
         <>
           {supervisor && <NewSignupsBanner signups={newSignups} onDismiss={handleDismissNewSignups} />}
+          {supervisor && (
+            <NewPaidSubscribersBanner subscribers={newPaidSubscribers} onDismiss={handleDismissNewPaidSubscribers} />
+          )}
           <WorkflowMenu
             onChooseNew={handleChooseWorkflowLevel}
             onChooseExisting={() => setSignOnStage('existing')}
@@ -4629,6 +4668,7 @@ export default function App() {
         onCancel={() => setAppConfirmState(null)}
       />
     )}
+    {showPaidSubscribersPanel && <PaidSubscribersPanel onClose={() => setShowPaidSubscribersPanel(false)} />}
     {buildInfoTag}
     {updateBanner}
     </>
