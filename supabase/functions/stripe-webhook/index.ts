@@ -57,9 +57,17 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
   }
 
   let currentPeriodEnd: string | null = null;
+  // James found this live (2026-12-03): hardcoding 'active' here left a trialling subscriber
+  // briefly (or, if the next event were ever delayed, indefinitely) shown as a renewing
+  // customer rather than on a free trial. Stripe's own real, current status is already sitting
+  // right here in the same API call that fetches current_period_end -- read it directly rather
+  // than guessing, so a trial shows correctly from this very first webhook event, with no
+  // reliance on customer.subscription.updated arriving to correct it afterwards.
+  let status = 'active';
   if (subscriptionId) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
     currentPeriodEnd = new Date(subscription.current_period_end * 1000).toISOString();
+    status = subscription.status;
   }
 
   const { error } = await adminClient()
@@ -69,7 +77,7 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
       stripe_subscription_id: subscriptionId,
       stripe_customer_id: customerId,
       current_period_end: currentPeriodEnd,
-      status: 'active',
+      status,
       last_reminder_stage: null,
     })
     .eq('user_id', userId);
