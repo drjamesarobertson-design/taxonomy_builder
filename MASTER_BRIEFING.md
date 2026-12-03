@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.25*
+*Version: v 1.26*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -55,7 +55,65 @@ account. The **"Maintenance" tier and the Outlook 365 Microsoft Graph
 app registration are both explicitly parked** — Maintenance until there
 are real subscribers to learn from, Outlook 365 as unrelated to the
 commercial/payment setup, both per James's own direct instruction, not
-to be re-raised without a real reason. **Everything left on the
+to be re-raised without a real reason.
+
+Then, in the same session, James live-tested the whole subscription
+flow end to end for the first time (a real Advanced-tier signup via
+the free trial) and, working through it step by step, surfaced the
+commercial build's first three genuinely new pieces plus three more
+real bugs, all now fixed and confirmed working live:
+
+- **"My Account" built from scratch** (PR #322, then moved per James's
+  own UI-consistency feedback into the top-right toolbar alongside Log
+  Out/Help, PR #324) — a subscriber can now see their own plan, status
+  (including the free-trial end date), and live numeric/feature limits,
+  anywhere in the app; previously there was nowhere to see this at all.
+- **The Stripe Billing Portal wired up** (PR #322's `create-portal-
+  session` Edge Function) — an already-paying subscriber's "Manage
+  Subscription" button now hands off entirely to Stripe's own hosted
+  page for switching tiers, updating the card on file, or cancelling,
+  configured in Stripe (Cancellations, Upgrades/downgrades with the
+  three paid Products added, Payment methods) walked through live,
+  step by step, with James.
+- **A real, previously-nonexistent gap closed**: before this, there was
+  no self-service way for an ordinary Free-tier subscriber to upgrade
+  at all — the only path into Checkout was the supervisor's own hidden
+  Test Checkout dropdown. The Account page's "Upgrade to ..." buttons
+  are the first real one.
+- **Duplicate live Stripe subscriptions bug** (PR #323) — found live
+  when repeated test upgrades left three separate, simultaneously-
+  active subscriptions on one customer, all billing the same card;
+  `create-checkout-session` now refuses to start a new Checkout Session
+  while the customer already has a live one, pointing at Manage
+  Subscription instead.
+- **Webhook clobbering bug** (PR #325) — cleaning up those leftover
+  duplicate subscriptions reset James's own account's plan back to
+  Free, even though a different, still-live Advanced trial was the
+  real current one; `handleSubscriptionUpdated`/`handleSubscriptionDeleted`
+  matched only by `user_id` and applied unconditionally regardless of
+  which of the account's (then multiple) subscriptions an event was
+  actually about. Fixed by skipping an event about an already-ending
+  subscription if it doesn't match what's on record, while always
+  trusting a live one — which also doubles as the account's own
+  self-healing mechanism (replaying a live event corrects a wrong row).
+  Also fixed in the same PR: `plan_key` is now derived from the
+  subscription's actual Stripe Price rather than its metadata, since
+  switching plans through the Portal doesn't update metadata.
+- **Hardcoded "active" status bug** (PR #326) — James asked directly
+  whether a trialling subscriber briefly showing as "renewing" was a
+  test-mode artifact; it wasn't — `handleCheckoutSessionCompleted`
+  hardcoded `status: 'active'` on every first grant rather than reading
+  the subscription's real status (already available in the same Stripe
+  API call made for `current_period_end`), relying on a second webhook
+  event to correct a trial's status shortly after, not guaranteed to
+  arrive promptly or at all. Fixed to read the real status directly.
+
+All of the above was confirmed working live, end to end, by James
+himself walking through Stripe's dashboard and the app together:
+Advanced-tier signup via the 30-day trial, the Billing Portal
+correctly configured and opening for a real paying test account, the
+duplicate-subscription guard, and "My Account" finally showing the
+correct plan, status and trial end date. **Everything left on the
 open-items list (§6) is now either a decision only James can make, or
 blocked on an external party (Stripe Support) — there is no unstarted
 engineering work waiting on its own right now.***
@@ -419,7 +477,42 @@ Stripe sets `current_period_end` to the trial's own end date while
 `status` reads `'trialing'` -- so a trialling subscriber is already
 granted full access through the trial automatically. James redeployed
 the updated `create-checkout-session` Edge Function in Supabase the same
-session.
+session. v 1.26 (2026-12-03, same day) -- James live-tested the full
+subscription flow end to end for the first time (a real Advanced-tier
+signup via the trial) and, working through it step by step, drove the
+commercial build's first three genuinely new pieces plus three more
+real bugs, all fixed and confirmed working live: a "My Account" page
+built from scratch (PR #322, moved into the top-right toolbar per his
+own UI-consistency feedback, PR #324) -- email, plan, status (including
+the trial end date), and live numeric/feature limits, somewhere a
+subscriber could see them for the first time; the Stripe Billing Portal
+wired up (PR #322's `create-portal-session`) so an already-paying
+subscriber's "Manage Subscription" hands off entirely to Stripe's own
+hosted page, configured in Stripe (Cancellations, Upgrades/downgrades,
+Payment methods) step by step together; and, closing a real gap, the
+Account page's "Upgrade to ..." buttons are the first self-service way
+an ordinary Free-tier subscriber has ever had to actually upgrade (the
+only prior path was the supervisor's own hidden Test Checkout
+dropdown). Then three real bugs, found live in that order: repeated
+test upgrades left multiple simultaneously-live Stripe subscriptions on
+one customer, all billing the same card -- `create-checkout-session`
+now refuses a new Checkout Session while one is already live (PR #323);
+cleaning up those duplicates then reset James's own account's plan back
+to Free even though a different, still-live Advanced trial was the real
+current one, since the webhook matched only by `user_id` and applied
+unconditionally regardless of which subscription an event was actually
+about -- fixed by skipping an event about an already-ending subscription
+unless it matches what's on record, while always trusting a live one
+(which doubles as how an account self-heals by replaying its own event),
+and by deriving `plan_key` from the subscription's actual Stripe Price
+rather than its metadata, since the Portal doesn't update metadata on a
+plan switch (PR #325); and, when James asked directly whether a trial
+subscriber briefly showing as "renewing" was a test-mode artifact, it
+wasn't -- `handleCheckoutSessionCompleted` hardcoded `status: 'active'`
+on every first grant rather than reading the subscription's real status,
+already available in the same API call made for `current_period_end`
+(PR #326). All of it confirmed working live by James himself walking
+through Stripe's dashboard and the app together.
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -1699,6 +1792,41 @@ re-deriving any of this.
       never-connected pricing~~ — resolved, 2026-12-03: James decided to
       drop the in-app prices entirely; "View Pricing" will point at the
       website once Stage F updates it with final dollar amounts.
+- [x] ~~Build a "My Account" page~~ — done, 2026-12-03 (PR #322, moved
+      into the top-right toolbar per James's own UI-consistency feedback,
+      PR #324): email, plan, status (including the free-trial end date),
+      and live numeric/feature limits, confirmed working live.
+- [x] ~~Wire up the Stripe Billing Portal~~ — done, 2026-12-03 (PR #322's
+      `create-portal-session`): an already-paying subscriber's "Manage
+      Subscription" hands off to Stripe's own hosted page for switching
+      tiers, updating the card, or cancelling; configured in Stripe
+      (Cancellations, Upgrades/downgrades with the three paid Products
+      added, Payment methods) step by step with James, and confirmed
+      working live.
+- [x] ~~Give an ordinary Free-tier subscriber a real way to upgrade~~ —
+      done, 2026-12-03: previously the only path into Checkout was the
+      supervisor's own hidden Test Checkout dropdown; the Account page's
+      "Upgrade to ..." buttons are the first real, self-service one.
+- [x] ~~Fix duplicate live Stripe subscriptions on repeated Checkout~~ —
+      done, 2026-12-03 (PR #323): found live when repeated test upgrades
+      left several simultaneously-active subscriptions on one customer;
+      `create-checkout-session` now refuses a new Checkout Session while
+      one is already live.
+- [x] ~~Fix the webhook resetting a live subscription's plan to Free on
+      an unrelated cancellation~~ — done, 2026-12-03 (PR #325): cleaning
+      up leftover duplicate test subscriptions reset James's own plan to
+      Free even though a different, still-live Advanced trial was the
+      real current one; the webhook now skips an event about an
+      already-ending subscription unless it matches what's on record,
+      and derives `plan_key` from the subscription's actual Stripe Price
+      rather than its metadata (the Portal doesn't update metadata on a
+      plan switch).
+- [x] ~~Fix a trialling subscriber briefly (or indefinitely) showing as
+      "renewing" instead of on a free trial~~ — done, 2026-12-03 (PR
+      #326): `handleCheckoutSessionCompleted` hardcoded `status:
+      'active'` on first grant rather than reading the subscription's
+      real status; confirmed, at James's own explicit check, that this
+      was a real gap and not a test-mode artifact.
 - [ ] Update the WordPress pricing snippet to the new 4-tier structure once
       dollar amounts are final, then give James the WordPress publishing
       walkthrough for the first time, including the `REPLACE_WITH_CONTACT`
