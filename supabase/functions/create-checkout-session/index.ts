@@ -123,6 +123,25 @@ Deno.serve(async (req) => {
       });
       customerId = customer.id;
       await adminClient.from('subscriptions').update({ stripe_customer_id: customerId }).eq('user_id', user.id);
+    } else {
+      // James found this live (2026-12-03, sandbox): a customer who upgrades more than once ends
+      // up with two or three separate, simultaneously-live Stripe subscriptions, all billing the
+      // same card -- this call always creates a BRAND NEW subscription, never checking whether one
+      // already exists. Refuse instead, and point at Manage Subscription (the Billing Portal, see
+      // create-portal-session), which modifies the existing subscription in place rather than
+      // risking another duplicate. Checked against Stripe itself (not our own `subscriptions` row)
+      // since Stripe is the source of truth for whether a subscription is actually still live.
+      const existing = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 10 });
+      const hasLiveSubscription = existing.data.some((s) => s.status === 'active' || s.status === 'trialing');
+      if (hasLiveSubscription) {
+        return jsonResponse(
+          {
+            error:
+              'You already have an active subscription. Use "Manage Subscription" on the My Account page to change plans instead.',
+          },
+          400,
+        );
+      }
     }
 
     const session = await stripe.checkout.sessions.create({
