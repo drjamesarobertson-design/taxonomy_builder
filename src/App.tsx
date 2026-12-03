@@ -2682,6 +2682,18 @@ export default function App() {
     setShowAutoCode(true);
   }
 
+  // James's ask (2026-12-03): choosing "Numeric Only" in the Simple Taxonomy wizard's own Step 3
+  // used to leave every code blank -- that step's only existing auto-fill (Suggest Codes) is
+  // mnemonic/first-letter, which doesn't apply to pure numbers, so it was deliberately skipped for
+  // Numeric Only with nothing standing in for it. Reuses the exact same Auto Code dialog (gap
+  // choice, numeric-overflow handling) the toolbar button already opens, pre-set to Numeric Only,
+  // rather than silently gap-coding without asking -- a brand-new wizard taxonomy is never locked,
+  // so no lock check is needed the way handleAutoCodeClick has one.
+  function openAutoCodeForWizard(type: AutoCodeType) {
+    setAutoCodeType(type);
+    setShowAutoCode(true);
+  }
+
   // James's ask (2026-11-23): check for a Numeric-Only group Auto Code can't actually represent
   // (findNumericOverflowGroups — more ordinary members than nine digits allow) before writing
   // anything, rather than letting it silently spill into letters. `approvedKeys` carries forward
@@ -3506,6 +3518,7 @@ export default function App() {
                   onExitGuidance={handleExitGuidance}
                   helpText={helpText}
                   maxLevels={effectiveMaxLevels(planLimits)}
+                  onOpenAutoCode={openAutoCodeForWizard}
                 />
               )}
               {!project.settings.guidance && (

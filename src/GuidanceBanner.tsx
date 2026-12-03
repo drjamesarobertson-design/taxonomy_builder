@@ -19,6 +19,7 @@ import { codeInputId } from './domIds';
 import Tooltip from './Tooltip';
 import type { HelpTextMap } from './helpText';
 import { AlertDialog } from './MessageDialog';
+import type { AutoCodeType } from './autoCode';
 
 interface GuidanceBannerProps {
   project: TaxonomyProject;
@@ -29,6 +30,10 @@ interface GuidanceBannerProps {
    * effectiveMaxLevels) -- the app's absolute MAX_LEVELS, or their plan's own lower cap,
    * whichever is smaller. */
   maxLevels: number;
+  /** James's ask (2026-12-03): picking "Numeric Only" here opens the SAME Auto Code dialog the
+   * main toolbar button does (gap choice, numeric-overflow handling) instead of leaving every
+   * code blank -- App.tsx owns that dialog's state, so this is how this component asks for it. */
+  onOpenAutoCode: (type: AutoCodeType) => void;
 }
 
 // The Simple Taxonomy guided wizard's on-screen driver: stage instructions, the "Next Step"
@@ -37,7 +42,14 @@ interface GuidanceBannerProps {
 // stage's Numeric/Alpha + mnemonic-suggestion prompts. Column visibility itself is Grid.tsx's
 // concern (driven by the same `settings.guidance` this component reads); this just drives the
 // stage machine and hands Grid whatever new settings/rows a transition produces.
-export default function GuidanceBanner({ project, onSettingsAndRowsChange, onExitGuidance, helpText, maxLevels }: GuidanceBannerProps) {
+export default function GuidanceBanner({
+  project,
+  onSettingsAndRowsChange,
+  onExitGuidance,
+  helpText,
+  maxLevels,
+  onOpenAutoCode,
+}: GuidanceBannerProps) {
   const [confirmOverride, setConfirmOverride] = useState<{ message: string; onConfirm: () => void } | null>(null);
   // James's report: on a flat taxonomy (every row at the same top level, no sub-items), Fill
   // Codes and Pad Codes have nothing to do -- there's no ancestor column shallower than a row's
@@ -176,6 +188,11 @@ export default function GuidanceBanner({ project, onSettingsAndRowsChange, onExi
   function chooseRestriction(restriction: CodeRestriction) {
     if (restriction === 'Numeric Only') {
       applyCoding(restriction, false);
+      // James's ask: Numeric Only has no mnemonic equivalent to offer here, so open the real
+      // Auto Code dialog instead of leaving every code blank -- its own gap-choice and
+      // numeric-overflow handling cover the rest; Fill Codes / Pad Codes stay available
+      // afterwards for any further carry-down or padding, same as the mnemonic path.
+      onOpenAutoCode(restriction);
       return;
     }
     setPendingRestriction(restriction);
