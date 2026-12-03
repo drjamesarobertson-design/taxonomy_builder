@@ -1096,20 +1096,20 @@ export default function App() {
   // James's ask: block adding or renaming a Library entry to a title that collides with one of
   // the subscriber's own entries already under the same heading (case/whitespace-insensitive --
   // "Chart of Accounts" and " chart of accounts " are the same collision). Scoped to the same
-  // category, same as the one-time 0006 dedupe cleanup's own (user_id, category, title) scoping,
-  // and excludes starter samples for the same reason the cap check does (D3: every tier sees the
-  // full starter-sample Library regardless of size, so it's never party to a subscriber's own
-  // naming collisions). `excludeId` lets a rename check against every OTHER entry without
+  // category, same as the one-time 0006 dedupe cleanup's own (user_id, category, title) scoping.
+  // James's report (2026-12-03): a starred/starter-sample entry was slipping past this check --
+  // the original exclusion of starter samples here copied the cap check's own reasoning (D3:
+  // every tier sees the full starter-sample Library regardless of size), but that reasoning is
+  // about COUNTING entries toward a plan limit, which has nothing to do with whether two entries
+  // confusingly share the same visible name -- a starred entry is still a real, named entry that
+  // a second one of the same name would genuinely collide with. Dropped here; the cap check's own
+  // exclusion is untouched. `excludeId` lets a rename check against every OTHER entry without
   // tripping over its own unchanged title.
   function libraryTitleTaken(title: string, category: LibraryCategory, excludeId?: string): boolean {
     const normalized = title.trim().toLowerCase();
     if (!normalized) return false;
     return libraryEntries.some(
-      (e) =>
-        e.id !== excludeId &&
-        !e.isStarterSample &&
-        e.category === category &&
-        e.project.title.trim().toLowerCase() === normalized,
+      (e) => e.id !== excludeId && e.category === category && e.project.title.trim().toLowerCase() === normalized,
     );
   }
 
