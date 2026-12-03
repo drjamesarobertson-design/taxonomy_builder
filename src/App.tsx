@@ -46,6 +46,7 @@ import Tooltip from './Tooltip';
 import HelpIcon from './HelpIcon';
 import HelpPage from './HelpPage';
 import PricingPage from './PricingPage';
+import AccountPage from './AccountPage';
 import { useMenuTooltip, MenuTooltipPortal } from './menuTooltip';
 import NewTaxonomyForm from './NewTaxonomyForm';
 import SimpleTaxonomySetup from './SimpleTaxonomySetup';
@@ -589,6 +590,7 @@ export default function App() {
   // menuTooltip.tsx) and the setup screens' own "?" HelpIcon.
   const [showHelpPage, setShowHelpPage] = useState(false);
   const [showPricingPage, setShowPricingPage] = useState(false);
+  const [showAccountPage, setShowAccountPage] = useState(false);
 
   // Lock Taxonomy menu (James's ask): the plain "Lock Taxonomy" button becomes a small dropdown
   // once a taxonomy exists — item (a) is the original lock action unchanged; items (b)-(f) only
@@ -3535,6 +3537,7 @@ export default function App() {
             onLoadGLAnalyser={() => setShowGLAnalyserNotice(true)}
             onOpenGLBuilder={openGLBuilder}
             onViewPricing={() => setShowPricingPage(true)}
+            onViewAccount={() => setShowAccountPage(true)}
             helpText={helpText}
           />
         </>
@@ -3766,6 +3769,9 @@ export default function App() {
         />
       )}
       {showPricingPage && <PricingPage onClose={() => setShowPricingPage(false)} />}
+      {showAccountPage && authedEmail && (
+        <AccountPage onClose={() => setShowAccountPage(false)} email={authedEmail} limits={planLimits} />
+      )}
 
       {hddSubfolderPrompt && (
         <div className="validation-overlay" onClick={() => setHddSubfolderPrompt(null)}>
