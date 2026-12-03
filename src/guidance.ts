@@ -353,6 +353,14 @@ export function findRowsNeedingManualCode(rows: TaxonomyRow[]): { rowId: string;
 export function suggestMnemonicCodes(rows: TaxonomyRow[], maxLevel: number, restriction: CodeRestriction): TaxonomyRow[] {
   const sharedPrefixLengths = computeSharedPrefixLengths(rows);
   const usedAtLevel: Set<string>[] = Array.from({ length: maxLevel + 1 }, () => new Set<string>());
+  // James's report: once a sibling in a group fails to get a code, every LATER sibling in that
+  // same group must also be left blank rather than carrying on and auto-coding past it -- e.g.
+  // assigning "G" to the next sibling while an earlier one (sorting between the last real code,
+  // "F", and "G") is still blank strands that blank row with literally no valid code left at all:
+  // Section 4.4's hard ascending-order rule means there's nothing between two consecutive
+  // letters. Cleared at the exact same point usedAtLevel is, below, so a different sibling group
+  // still gets its own fresh attempt.
+  const blockedLevels: boolean[] = new Array(maxLevel + 1).fill(false);
   let prevLevel = -1;
   return rows.map((row) => {
     const level = levelOf(row);
@@ -366,7 +374,10 @@ export function suggestMnemonicCodes(rows: TaxonomyRow[], maxLevel: number, rest
     // which is exactly the bug this fixes (clearing on "<=" instead of "<", and starting the
     // clear AT this level instead of one past it, wiped that tracking on every single sibling).
     if (level < prevLevel) {
-      for (let l = level + 1; l <= maxLevel; l++) usedAtLevel[l].clear();
+      for (let l = level + 1; l <= maxLevel; l++) {
+        usedAtLevel[l].clear();
+        blockedLevels[l] = false;
+      }
     }
     prevLevel = level;
 
@@ -375,6 +386,7 @@ export function suggestMnemonicCodes(rows: TaxonomyRow[], maxLevel: number, rest
       usedAtLevel[level].add(existing);
       return row;
     }
+    if (blockedLevels[level]) return row;
     const description = row.descriptions[level] ?? '';
     // An "Other"/"Miscellaneous" catch-all skips the word/consonant rule entirely — its own
     // wording has no bearing on where it should sort, and trying to mine a mnemonic letter out
@@ -390,7 +402,10 @@ export function suggestMnemonicCodes(rows: TaxonomyRow[], maxLevel: number, rest
           usedAtLevel[level],
           restriction,
         );
-    if (!suggestion) return row;
+    if (!suggestion) {
+      blockedLevels[level] = true;
+      return row;
+    }
     usedAtLevel[level].add(suggestion);
     return { ...row, codes: row.codes.map((c, i) => (i === level ? suggestion : c)) };
   });

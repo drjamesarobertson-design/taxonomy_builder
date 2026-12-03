@@ -514,16 +514,29 @@ export default function GuidanceBanner({
         <div className="validation-overlay">
           <div className="validation-dialog">
             <p>
-              Base codes on the first letter of each description (a memorable, mnemonic code)?
-              Suggested codes are dropped straight into the grid — you can overtype any of them
-              afterwards with the usual editing controls.
+              How would you like these entries coded? <strong>Mnemonic</strong> — by the first
+              letter of each description, falling back to other letters in it if the first
+              conflicts with an earlier sibling — gives a memorable code but can run out and need
+              manual entry here and there. <strong>Systematic</strong> gap-codes every sibling
+              group in order starting at "A", with no link to the wording, and never runs out.
+              Either way, every code lands straight in the grid and can be overtyped afterwards
+              with the usual editing controls.
             </p>
             <div className="confirm-dialog-actions">
               <button type="button" onClick={() => applyCoding(pendingRestriction, false)}>
-                No — I'll Enter Codes Myself
+                I'll Enter Codes Myself
               </button>
               <button type="button" onClick={() => applyCoding(pendingRestriction, true)}>
-                Yes — Suggest Codes
+                Mnemonic
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  applyCoding(pendingRestriction, false);
+                  onOpenAutoCode(pendingRestriction);
+                }}
+              >
+                Systematic Gap-Coding
               </button>
             </div>
           </div>
