@@ -88,6 +88,8 @@ import {
   setStarterSample,
   listNewStarterSamples,
   importSelectedStarterSamples,
+  listStarterSampleUpdates,
+  applyStarterSampleUpdate,
 } from './library';
 import type { LibraryCategory, LibraryEntry, LibraryExportBundle } from './library';
 import { bumpFileVersion } from './fileVersion';
@@ -894,6 +896,16 @@ export default function App() {
   // LibrarySidebar. Kept here rather than inside the sidebar itself since fetching it is a
   // network call through library.ts, same as every other Library mutation/query in this file.
   const [newSampleCandidates, setNewSampleCandidates] = useState<LibraryEntry[] | null>(null);
+  // Stage E part 2 (James's ask): the already-held counterpart to newSampleCandidates above --
+  // starter samples the subscriber already has a copy of, but which James has since edited.
+  // Fetched in the same "Check for New Samples" round trip; null while that check hasn't run yet
+  // or the dialog is closed, same convention as newSampleCandidates.
+  const [sampleUpdates, setSampleUpdates] = useState<{ sample: LibraryEntry; myEntry: LibraryEntry }[] | null>(null);
+  // Disables just the one row's own "Replace My Copy" button while that single replacement is in
+  // flight -- unlike importNewSamplesProgress's batch counter below, each update is applied one
+  // at a time, by its own deliberate click, never as a multi-select batch (James's ask: this
+  // should never look like a routine bulk action the way adding new samples is).
+  const [applyingUpdateEntryId, setApplyingUpdateEntryId] = useState<string | null>(null);
   // James's report: "Check for New Samples" gave no sign it was running at all with ~25 samples
   // to check against — looking like nothing had happened, a repeated click (there was nothing to
   // stop it) left him with everything copied in four times over. checkingNewSamples disables/
@@ -1276,10 +1288,25 @@ export default function App() {
   function handleCheckForNewSamples() {
     if (checkingNewSamples) return;
     setCheckingNewSamples(true);
-    listNewStarterSamples()
-      .then(setNewSampleCandidates)
+    Promise.all([listNewStarterSamples(), listStarterSampleUpdates()])
+      .then(([newSamples, updates]) => {
+        setNewSampleCandidates(newSamples);
+        setSampleUpdates(updates);
+      })
       .catch(reportLibraryError)
       .finally(() => setCheckingNewSamples(false));
+  }
+
+  function handleApplyStarterSampleUpdate(myEntryId: string, sample: LibraryEntry) {
+    if (applyingUpdateEntryId) return;
+    setApplyingUpdateEntryId(myEntryId);
+    applyStarterSampleUpdate(myEntryId, sample)
+      .then(() => {
+        setSampleUpdates((prev) => (prev ? prev.filter((u) => u.myEntry.id !== myEntryId) : prev));
+        refreshLibrary();
+      })
+      .catch(reportLibraryError)
+      .finally(() => setApplyingUpdateEntryId(null));
   }
 
   function handleImportNewSamples(ids: string[]) {
@@ -2959,6 +2986,9 @@ export default function App() {
         onImport={handleImportLibrary}
         onSetStarterSample={handleSetStarterSample}
         newSampleCandidates={newSampleCandidates}
+        sampleUpdates={sampleUpdates}
+        onApplyStarterSampleUpdate={handleApplyStarterSampleUpdate}
+        applyingUpdateEntryId={applyingUpdateEntryId}
         checkingNewSamples={checkingNewSamples}
         onCheckForNewSamples={handleCheckForNewSamples}
         onImportNewSamples={handleImportNewSamples}
@@ -2966,6 +2996,7 @@ export default function App() {
         onCloseNewSamples={() => {
           if (importNewSamplesProgress) return;
           setNewSampleCandidates(null);
+          setSampleUpdates(null);
         }}
         seedingStarterSamples={seedingStarterSamples}
         onBulkReplaceComplete={refreshLibrary}

@@ -65,6 +65,12 @@ export interface LibraryEntry {
    * (New Taxonomy, Import CSV, Load from File, ...). Never used to keep a copy in sync with its
    * original after the fact — only to answer "have I already got this one?" */
   sourceSampleId: string | null;
+  /** The source starter sample's own `updatedAt` at the moment this copy was made (supabase/0015)
+   * -- null for an entry with no sourceSampleId, or one copied before 0015 shipped and never
+   * backfilled. Compared against the CURRENT source's updatedAt (listStarterSampleUpdates, below)
+   * to tell "James has updated this since I copied it" apart from a copy's own updatedAt, which
+   * changes on the subscriber's own edits and says nothing about the original. */
+  sourceUpdatedAt: string | null;
 }
 
 interface LibraryRow {
@@ -76,6 +82,7 @@ interface LibraryRow {
   updated_at: string;
   is_starter_sample: boolean;
   source_sample_id: string | null;
+  source_updated_at: string | null;
 }
 
 const TABLE_NAME = 'library_entries';
@@ -89,6 +96,7 @@ function rowToEntry(row: LibraryRow): LibraryEntry {
     updatedAt: row.updated_at,
     isStarterSample: row.is_starter_sample,
     sourceSampleId: row.source_sample_id,
+    sourceUpdatedAt: row.source_updated_at,
   };
 }
 
@@ -168,6 +176,7 @@ async function putEntry(entry: LibraryEntry): Promise<void> {
     updated_at: entry.updatedAt,
     is_starter_sample: entry.isStarterSample,
     source_sample_id: entry.sourceSampleId,
+    source_updated_at: entry.sourceUpdatedAt,
   });
   if (error) throw new Error(error.message);
 }
@@ -195,13 +204,14 @@ function nextOrder(entries: LibraryEntry[], category: LibraryCategory): number {
 /** Saves a snapshot of `project` as a brand-new Library entry under `category`. A newly added
  * entry never starts flagged as a starter sample — that's a deliberate, separate action
  * (setStarterSample) on an entry someone's decided is genuinely ready to hand to new
- * subscribers, not the default for everyday work. `sourceSampleId` is only ever passed by
- * seedStarterSamplesForNewAccount/importSelectedStarterSamples, below — every other caller
- * leaves it null (an entry built any other way isn't a copy of anything). */
+ * subscribers, not the default for everyday work. `sourceSampleId`/`sourceUpdatedAt` are only
+ * ever passed by seedStarterSamplesForNewAccount/importSelectedStarterSamples, below — every
+ * other caller leaves them null (an entry built any other way isn't a copy of anything). */
 export async function addLibraryEntry(
   project: TaxonomyProject,
   category: LibraryCategory,
   sourceSampleId: string | null = null,
+  sourceUpdatedAt: string | null = null,
 ): Promise<LibraryEntry> {
   const entries = await listLibraryEntries();
   const entry: LibraryEntry = {
@@ -212,6 +222,7 @@ export async function addLibraryEntry(
     updatedAt: new Date().toISOString(),
     isStarterSample: false,
     sourceSampleId,
+    sourceUpdatedAt,
   };
   if (sourceSampleId !== null) {
     await upsertSeededCopy(entry);
@@ -389,7 +400,12 @@ export async function seedStarterSamplesForNewAccount(
   if (cloud.length > 0) return 0;
   const samples = await listAllStarterSamples();
   for (let i = 0; i < samples.length; i++) {
-    await addLibraryEntry(migrateProjectData(samples[i].project), samples[i].category, samples[i].id);
+    await addLibraryEntry(
+      migrateProjectData(samples[i].project),
+      samples[i].category,
+      samples[i].id,
+      samples[i].updatedAt,
+    );
     onProgress?.(i + 1, samples.length);
   }
   return samples.length;
@@ -435,12 +451,60 @@ export async function importSelectedStarterSamples(
   for (let i = 0; i < ids.length; i++) {
     const sample = byId.get(ids[i]);
     if (sample) {
-      await addLibraryEntry(migrateProjectData(sample.project), sample.category, sample.id);
+      await addLibraryEntry(migrateProjectData(sample.project), sample.category, sample.id, sample.updatedAt);
       added++;
     }
     onProgress?.(i + 1, ids.length);
   }
   return added;
+}
+
+/** Stage E part 2 (James's ask): the already-held counterpart to listNewStarterSamples -- every
+ * one of the signed-in user's own entries that's a copy of a starter sample James has since
+ * edited (the sample's current updatedAt is later than the one recorded when this copy was made
+ * — supabase/0015). A copy whose source has since been un-starred or deleted is skipped (nothing
+ * to compare against, same "never had it" treatment listNewStarterSamples gives a deleted copy),
+ * as is a copy made before 0015 shipped and never backfilled (sourceUpdatedAt still null) — safer
+ * to miss a genuine update than to flag every old copy as "updated" the moment this ships. */
+export async function listStarterSampleUpdates(): Promise<{ sample: LibraryEntry; myEntry: LibraryEntry }[]> {
+  const [mine, samples] = await Promise.all([listLibraryEntries(), listAllStarterSamples()]);
+  const samplesById = new Map(samples.map((s) => [s.id, s]));
+  const updates: { sample: LibraryEntry; myEntry: LibraryEntry }[] = [];
+  for (const entry of mine) {
+    if (!entry.sourceSampleId || !entry.sourceUpdatedAt) continue;
+    const sample = samplesById.get(entry.sourceSampleId);
+    if (!sample) continue;
+    if (sample.updatedAt > entry.sourceUpdatedAt) {
+      updates.push({ sample, myEntry: entry });
+    }
+  }
+  return updates;
+}
+
+/** Replaces `myEntryId`'s rows/settings with `sample`'s current content -- a deliberate,
+ * explicitly confirmed action (James's ask: never silently overwrite a subscriber's own copy),
+ * reached only via listStarterSampleUpdates' own results. Keeps the entry's own id, category,
+ * order, and its own title/tableName/purpose exactly as the subscriber left them (same precedent
+ * as libraryBulkReplace.ts's applyFileRowsToProject — only the content actually meant to come
+ * from the new source is replaced, never the subscriber's own identifying customisation of their
+ * copy) -- just the taxonomy content (rows, settings) and the sourceUpdatedAt marker itself move
+ * to the sample's current version. */
+export async function applyStarterSampleUpdate(myEntryId: string, sample: LibraryEntry): Promise<void> {
+  const entries = await listLibraryEntries();
+  const existing = entries.find((e) => e.id === myEntryId);
+  if (!existing) throw new Error('This Library entry no longer exists.');
+  const migratedSampleProject = migrateProjectData(sample.project);
+  await putEntry({
+    ...existing,
+    project: {
+      ...migratedSampleProject,
+      title: existing.project.title,
+      tableName: existing.project.tableName,
+      purpose: existing.project.purpose,
+    },
+    sourceUpdatedAt: sample.updatedAt,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 // Export/Import Library: James's request for a way to (a) carry his Library to a new machine —
