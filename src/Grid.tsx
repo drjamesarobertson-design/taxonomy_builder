@@ -1243,7 +1243,7 @@ export default function Grid({
       const count = countSegmentCodes(editIndex, level, updated);
       // >= rather than === so a segment that already had 9+ entries (imported, or built up
       // across several earlier Overrides) keeps escalating correctly on every further addition,
-      // not just the one that happens to land exactly on 7 or 9.
+      // not just the one that happens to land exactly on 9.
       if (count > countBefore && count >= 9 && codeRestriction === 'Numeric Only') {
         setConfirmDialog({
           message: 'Numeric only, no available codes, change to Alpha numeric?',
@@ -1255,7 +1255,10 @@ export default function Grid({
         });
         return;
       }
-      if (count > countBefore && count >= 7) {
+      // James's report: 7 is the IDEAL count (Section 6.7's "five to nine", center seven), not
+      // itself the threshold — this used to fire the moment a segment reached 7, warning about
+      // the exact size it's supposed to land on. Only 8+ (genuinely past ideal) should prompt.
+      if (count > countBefore && count > 7) {
         setConfirmDialog({
           message:
             count >= 9
@@ -3687,15 +3690,17 @@ export default function Grid({
                         // clicked before its own click finishes — swallowing that click instead
                         // of acting on it.
                         // Highest priority: the item-count warning updateDescription marked as
-                        // pending (a blank -> non-blank edit that may have pushed this segment to
-                        // 7+ siblings). Checked here, once, with the finished text — not mid-
-                        // keystroke, which used to steal focus after just the first character.
+                        // pending (a blank -> non-blank edit that may have pushed this segment
+                        // past ideal size). Checked here, once, with the finished text — not
+                        // mid-keystroke, which used to steal focus after just the first character.
+                        // James's report: 7 is the IDEAL count (Section 6.7), not the threshold —
+                        // only 8+ should prompt, same fix as updateCode's own copy of this check.
                         const itemCountKey = `${row.id}:${level}`;
                         let itemCountFiredThisBlur = false;
                         if (descItemCountPendingRef.current.has(itemCountKey)) {
                           descItemCountPendingRef.current.delete(itemCountKey);
                           const count = countSegmentDescriptions(rowIndex, level, rows);
-                          if (count >= 7) {
+                          if (count > 7) {
                             itemCountFiredThisBlur = true;
                             openDescDialogDeferred(() =>
                               setConfirmDialog({
