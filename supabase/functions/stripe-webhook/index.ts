@@ -77,9 +77,56 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
   if (error) throw new Error(`Failed to update subscriptions row: ${error.message}`);
 }
 
+// James found this live (2026-12-03): switching plans through the Stripe Billing Portal
+// modifies the existing subscription in place but does NOT update its custom `metadata` --
+// so `subscription.metadata.plan_key` keeps reading whatever plan it was first purchased as,
+// even after the Portal moves it to a different price. Deriving the plan from the
+// subscription's actual current Stripe Price instead is correct regardless of how the
+// subscription got there (our own Checkout, the Portal, or a dashboard edit).
+async function resolvePlanKeyFromPrice(client: SupabaseClient, subscription: Stripe.Subscription): Promise<string | null> {
+  const priceId = subscription.items.data[0]?.price?.id ?? null;
+  if (!priceId) return null;
+  const { data } = await client
+    .from('subscription_plans')
+    .select('plan_key')
+    .or(`stripe_price_id_monthly.eq.${priceId},stripe_price_id_annual.eq.${priceId}`)
+    .maybeSingle();
+  return (data?.plan_key as string | undefined) ?? null;
+}
+
+// James found this live (2026-12-03, sandbox): while testing, several stale duplicate
+// subscriptions existed for one account at once (since fixed at the source -- see
+// create-checkout-session's own guard against starting a second Checkout while one is already
+// live). Cancelling those old duplicates fired this same event for each of them, and because
+// the row was matched only by user_id, the LAST deletion to arrive reset the account's plan
+// back to Free even though a different, still-live subscription was the real current one.
+//
+// Only an ENDING subscription (already cancelled/unpaid) can be "stale" relative to a
+// different one already on record -- a LIVE incoming subscription (active/trialing/past_due)
+// is always trusted as the account's current one, even if it doesn't match what's on record
+// yet. That's the normal case for a brand new subscription, and it's also how an account
+// recovers if an earlier event was ever missed or misapplied (e.g. replaying this account's
+// own Advanced-trial event after this fix was deployed, to correct the Free/Advanced mixup
+// the bug above caused): the live event simply becomes the new, correctly-recorded current one.
+const ENDING_STATUSES = new Set(['canceled', 'incomplete_expired', 'unpaid']);
+
+async function isStaleEvent(
+  client: SupabaseClient,
+  matchColumn: string,
+  matchValue: string,
+  subscription: Stripe.Subscription,
+): Promise<boolean> {
+  if (!ENDING_STATUSES.has(subscription.status)) return false;
+  const { data: existing } = await client
+    .from('subscriptions')
+    .select('stripe_subscription_id')
+    .eq(matchColumn, matchValue)
+    .maybeSingle();
+  return Boolean(existing?.stripe_subscription_id) && existing!.stripe_subscription_id !== subscription.id;
+}
+
 async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
   const userId = subscription.metadata?.supabase_user_id;
-  const planKey = subscription.metadata?.plan_key;
   const currentPeriodEnd = new Date(subscription.current_period_end * 1000).toISOString();
 
   const client = adminClient();
@@ -94,6 +141,11 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
     console.error('stripe-webhook: customer.subscription.updated missing supabase_user_id metadata', subscription.id);
   }
 
+  if (await isStaleEvent(client, matchColumn, matchValue, subscription)) {
+    console.log(`stripe-webhook: ignoring stale subscription.updated for ${subscription.id}`);
+    return;
+  }
+
   const { data: existing } = await client
     .from('subscriptions')
     .select('current_period_end')
@@ -104,6 +156,8 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
   // reset the reminder trail so the next cycle's reminders start fresh. Any other change (a
   // failed-payment status flip, a dashboard edit) leaves the trail as-is.
   const isRenewal = !existing?.current_period_end || new Date(currentPeriodEnd) > new Date(existing.current_period_end);
+
+  const planKey = await resolvePlanKeyFromPrice(client, subscription);
 
   const update: Record<string, unknown> = {
     current_period_end: currentPeriodEnd,
@@ -125,6 +179,11 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
   const matchValue = userId ?? subscription.id;
   if (!userId) {
     console.error('stripe-webhook: customer.subscription.deleted missing supabase_user_id metadata', subscription.id);
+  }
+
+  if (await isStaleEvent(client, matchColumn, matchValue, subscription)) {
+    console.log(`stripe-webhook: ignoring stale subscription.deleted for ${subscription.id}`);
+    return;
   }
 
   const { error } = await client
