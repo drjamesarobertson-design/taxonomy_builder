@@ -31,6 +31,10 @@ interface LibrarySidebarProps {
   onRemove: (entry: LibraryEntry) => void;
   onImport: (bundle: LibraryExportBundle) => void;
   onSetStarterSample: (id: string, isStarterSample: boolean) => void;
+  /** Stage E part 2b (James's ask): the supervisor-only "Notify Subscribers of Update" context
+   * menu item, shown only for an entry that's currently a starter sample -- App.tsx owns the
+   * confirm step and the result message, this just asks for it. */
+  onNotifyStarterSampleUpdate: (entry: LibraryEntry) => void;
   /** "Refresh Library" (James's ask): null while the dialog is closed; an array (possibly
    * empty) once onCheckForNewSamples has resolved, listing every starter sample this account
    * doesn't already have a copy of. */
@@ -112,6 +116,7 @@ export default function LibrarySidebar({
   onRemove,
   onImport,
   onSetStarterSample,
+  onNotifyStarterSampleUpdate,
   newSampleCandidates,
   sampleUpdates,
   onApplyStarterSampleUpdate,
@@ -766,6 +771,18 @@ export default function LibrarySidebar({
                   onMouseLeave={hideMenuTooltip}
                 >
                   {entry.isStarterSample ? 'Remove Starter Sample' : 'Mark as Starter Sample'}
+                </li>
+              )}
+              {isSupervisor && entry.isStarterSample && (
+                <li
+                  onClick={() => {
+                    setContextMenu(null);
+                    onNotifyStarterSampleUpdate(entry);
+                  }}
+                  onMouseEnter={showMenuTooltip('libMenuNotifyUpdate')}
+                  onMouseLeave={hideMenuTooltip}
+                >
+                  Notify Subscribers of Update
                 </li>
               )}
               <li
