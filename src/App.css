@@ -770,8 +770,17 @@
 
 .workflow-menu-hint {
   margin: 0 0 1rem;
-  color: #555;
+  /* James's report: this sits on the same dark navy background as .workflow-menu-books below --
+     the old #555 (dark gray, meant for a light background) made "View Pricing" nearly invisible,
+     so a click in that general area looked "random" when it was actually hitting a link nobody
+     could see. Same light colour .workflow-menu-books p already uses for the same reason. */
+  color: #b9c9ef;
   font-size: 0.85rem;
+}
+
+.workflow-menu-hint a {
+  color: #fff;
+  text-decoration: underline;
 }
 
 .workflow-menu-books {
