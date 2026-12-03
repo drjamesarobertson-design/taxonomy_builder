@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.24*
+*Version: v 1.25*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -40,13 +40,25 @@ keyboard Enter press was self-dismissing within the same keystroke
 (fixed); and alpha mnemonic "Suggest Codes" could strand a row with
 literally no valid ascending code available (fixed) — the wizard's
 coding prompt now also offers a "Systematic Gap-Coding" choice alongside
-Mnemonic. Two commercial decisions from James, still not yet built: a
-30-day free trial is going ahead; a discounted "Maintenance" tier is a
-real idea but deliberately deferred until there are actual subscribers
-to learn from (§4). **Everything left on the open-items list (§6) is
-now either a decision only James can make, or blocked on an external
-party (Stripe Support) — there is no unstarted engineering work waiting
-on its own right now.***
+Mnemonic. Since then, a round of commercial decisions from James, all
+now settled: the **30-day free trial is built and deployed** (PR #320,
+2026-12-03) — every paid tier's Checkout Session now carries
+`trial_period_days: 30`, card required upfront, Stripe's own simplest
+default; the app's own access logic only ever compares the subscription's
+`current_period_end` against now, never the Stripe status string, so a
+trialling subscriber already gets full access through the trial with no
+other code change needed. The 4 tiers' **dollar amounts are confirmed
+final** ($0/$19.99/$39.99/$99.99) — James: "we can increase later once we
+are getting customers." The **"missing director" Stripe compliance flag
+is resolved as a non-issue** — dummy test data, not a block on the live
+account. The **"Maintenance" tier and the Outlook 365 Microsoft Graph
+app registration are both explicitly parked** — Maintenance until there
+are real subscribers to learn from, Outlook 365 as unrelated to the
+commercial/payment setup, both per James's own direct instruction, not
+to be re-raised without a real reason. **Everything left on the
+open-items list (§6) is now either a decision only James can make, or
+blocked on an external party (Stripe Support) — there is no unstarted
+engineering work waiting on its own right now.***
 
 *Version history: v 1.01 — first version stamp applied to this file
 (2026-10-14). v 1.02 — same evening, after PRs #230–#235 (see §0): Promote/
@@ -387,7 +399,27 @@ this, **every item remaining on the open-items list (§6) is now either
 a decision only James can make (free trial mechanics, Maintenance tier
 numbers, Outlook 365 Graph) or blocked on an external party (Stripe
 Support's "missing director" flag) -- there is no unstarted engineering
-work waiting on its own right now.**
+work waiting on its own right now.** v 1.25 (2026-12-03, same day) —
+James resolved the remaining commercial items in one round: the
+"missing director" Stripe compliance flag is dummy test data and not a
+block on the live account; the free trial is simply 30 days on the same
+pricing spreadsheet already supplied, "we can get more sophisticated
+once we start getting customers"; the 4 tiers' dollar amounts
+($0/$19.99/$39.99/$99.99) are final for now, "we can increase later once
+we are getting customers"; and the Outlook 365 Graph app registration
+and the Maintenance tier are both explicitly parked -- Outlook 365 as
+unrelated to the commercial/payment setup, Maintenance until there are
+real subscribers to learn from. Built and shipped the same session: the
+30-day free trial itself (PR #320) -- `trial_period_days: 30` added to
+every paid tier's Stripe Checkout Session, card required upfront. No
+change was needed to the app's own access-gating logic: `isExpired()`
+(`src/subscription.ts`) only ever compares the subscription's
+`current_period_end` against now, never the Stripe `status` string, and
+Stripe sets `current_period_end` to the trial's own end date while
+`status` reads `'trialing'` -- so a trialling subscriber is already
+granted full access through the trial automatically. James redeployed
+the updated `create-checkout-session` Edge Function in Supabase the same
+session.
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -1188,13 +1220,13 @@ Toolbar "Folders ▾" menu:
 
 ## 4. Commercial status and what's still needed from James
 
-### Pricing — 4-tier structure agreed 2026-11-24, dollar break-points still under James's own review
+### Pricing — 4-tier structure agreed 2026-11-24, dollar amounts confirmed final 2026-12-03
 
 Superseding the earlier 3-tier (Free/Professional/Enterprise) draft entirely.
 Worked through directly with James across two revisions of his own pricing
-spreadsheet; the structure, mechanics and features below are decided — only
-the exact dollar amounts remain his to finalise ("I will give that more
-thought"):
+spreadsheet; the structure, mechanics, features and dollar amounts below are
+all decided — James, 2026-12-03: "let us go with the existing dollar
+amounts, we can increase later once we are getting customers":
 
 | | Free | Basic | Advanced | Enterprise |
 |---|---|---|---|---|
@@ -1258,17 +1290,22 @@ something to try to enforce in code before they exist.
 - **Beta tester override**: a hidden tier/flag giving full tier-equivalent
   access at no charge, explicitly still excluded from the supervisor-only
   Edit Help capability regardless of that override.
-- **30-day free trial, agreed 2026-12-02, not yet built**: James had a
-  direct meeting with Stripe on this; Stripe supports it natively
-  (`trial_period_days` on the Checkout Session/subscription), so this is
-  a low-effort addition on our side, not new infrastructure. James's own
-  worry going in — a trial subscriber builds a large taxonomy at a high
-  tier, then reverts to a lower one once the trial ends and can't pay —
-  turned out already solved by the read-only-over-limit mode (above):
-  any taxonomy over the current plan's cap simply opens read-only with a
-  clear explanation, whoever owns it. Still to decide when this is
-  actually built: which tier(s) get offered on trial, and whether a
-  payment method is required upfront (Stripe supports both).
+- **30-day free trial, agreed 2026-12-02, built and deployed 2026-12-03
+  (PR #320)**: every paid tier's Checkout Session now carries
+  `trial_period_days: 30`, card required upfront (Stripe's own simplest
+  default, per James's "stick with the free trial as per the spreadsheet
+  ... we can get more sophisticated once we start getting customers").
+  James's own worry going in — a trial subscriber builds a large
+  taxonomy at a high tier, then reverts to a lower one once the trial
+  ends and can't pay — was already solved by the read-only-over-limit
+  mode (above): any taxonomy over the current plan's cap simply opens
+  read-only with a clear explanation, whoever owns it. No change was
+  needed to the app's own access-gating logic: `isExpired()`
+  (`src/subscription.ts`) only ever compares `current_period_end`
+  against now, never the Stripe `status` string, and Stripe sets
+  `current_period_end` to the trial's own end date while `status` reads
+  `'trialing'` — so a trialling subscriber is already granted full
+  access through the trial automatically.
 - **"Maintenance" tier, raised 2026-12-02, deliberately deferred**:
   James has had pushback on charging the full rate indefinitely once a
   subscriber has finished building their taxonomies, locked them, and
@@ -1593,12 +1630,9 @@ re-deriving any of this.
       renewals/cancellations accurate, and the staged reminder emails
       (30d/7d/1d/expired/followup) were tested live and fire correctly at
       the right day-boundaries. **Stages C1–C4 are now fully complete.**
-- [ ] Resolve the live Stripe account's "missing director" compliance
-      flag with Stripe Support before Stage G (go-live) — does not block
-      anything before then (§4, "Payment processing"). James is currently
-      waiting on a further email from Stripe but, pending that, is taking
-      their word that it doesn't affect the live account, which otherwise
-      looks to be in order.
+- [x] ~~Resolve the live Stripe account's "missing director" compliance
+      flag~~ — resolved, 2026-12-03: James confirmed it's dummy test data,
+      not a real issue, and the live account is fine.
 - [x] ~~Wire app-side tier enforcement: numeric caps, workflow-type gates,
       the read-only-over-limit Library mode, and the expired-subscription
       block screen~~ — built in full, 2026-11-25 (Stage D, §0/§4); **the
@@ -1625,13 +1659,13 @@ re-deriving any of this.
       "Taxonomy Builder says" dialog~~ — done, 2026-12-02, at James's
       explicit request, after establishing a native dialog's "<domain>
       says" attribution can't be overridden by any page.
-- [ ] Decide the free trial's exact mechanics when built (which tier(s)
-      are offered on trial; whether a payment method is required upfront)
-      — the scope decision itself ("incorporate this in our design") is
-      made; see §4.
+- [x] ~~Decide and build the free trial's mechanics~~ — done, 2026-12-03
+      (PR #320): 30 days, all three paid tiers, card required upfront;
+      deployed live (Edge Function redeployed by James). See §4.
 - [ ] Decide the "Maintenance" tier's exact numbers (discount %, new-
       taxonomy caps) once there are actual subscribers to learn from —
-      deliberately deferred, not forgotten; see §4.
+      deliberately deferred by James, not forgotten; do not re-raise
+      without a real reason. See §4.
 - [x] ~~Investigate a Library duplicate-name detection regression James
       flagged as a separate issue during Stage D testing~~ — resolved,
       2026-12-02/03: no duplicate-title check had ever existed anywhere
@@ -1669,9 +1703,10 @@ re-deriving any of this.
       dollar amounts are final, then give James the WordPress publishing
       walkthrough for the first time, including the `REPLACE_WITH_CONTACT`
       placeholder, and point "View Pricing" at it (Stage F, §4).
-- [ ] Decide whether/when to proceed with the Outlook 365 Microsoft Graph
-      app registration (no blocker either way, independent of all of the
-      above — see §4).
+- [ ] Outlook 365 Microsoft Graph app registration — explicitly parked by
+      James, 2026-12-03: unrelated to the commercial/payment setup; hold
+      until payment and the website (Stage F) are done. Do not re-raise
+      without a real reason. See §4.
 
 *See §0 above for the immediate "pick up here" summary of this list.*
 
