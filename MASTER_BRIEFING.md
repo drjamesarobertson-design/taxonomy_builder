@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.22*
+*Version: v 1.23*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -8,23 +8,36 @@ he shares this with) rather than as an engineering log — for the detailed,
 round-by-round build history, see `PROGRESS.md`; for the original functional
 specification, see `CLAUDE.md`.*
 
-*Last updated: 2026-12-02 — **Stage D is now fully tested live and
-confirmed working, including the Expired-subscription screen** (James: a
-full live renewal through Stripe, logged back in cleanly). A further
-round of bug reports the same evening (a mis-sized code-gap check on
-Insert Row, a browser autofill heuristic mistaking the code grid for a
-one-time-passcode entry form, two edge cases in the ascending-code
-validation, and — at James's explicit request — every native
-`alert()`/`confirm()` pop-up in the app replaced with a custom "Taxonomy
-Builder says" dialog) are all fixed, deployed and confirmed (see §0).
-Two new commercial decisions from James, not yet built: a 30-day free
-trial is going ahead ("let us incorporate this in our design"); a
-discounted "Maintenance" tier for subscribers who are mostly maintaining
-locked taxonomies rather than building new ones is a real idea but
-deliberately deferred until there are actual subscribers to learn from
-(§4). Stage E (paid-subscriber report; starred-Library notifications) is
-next, alongside a still-open Library duplicate-name-detection regression
-(§6).*
+*Last updated: 2026-12-03 — **Stage E is now mostly built and tested
+live**: the paid-subscriber report (a supervisor-only "Paid Subscribers"
+toolbar button plus a "new paid subscriber" banner, both confirmed
+working) and the starred-Library-update mechanism (a subscriber's
+existing copy of a starter sample can now be detected as stale and
+replaced in place via "Check for New Samples," and a copy whose source
+was un-starred or deleted now gets an explicit Keep/Remove choice
+instead of being left to silently carry on) — both confirmed live, with
+one real bug found and fixed along the way (the supervisor's own 26
+starter-sample originals were wrongly listing themselves as "new").
+**Only the actual email-notification piece (Stage E's other half —
+telling subscribers an update exists, via the existing Resend/pg_net
+infrastructure) is still to be built — see §6.** The Library duplicate-
+name-detection "regression" flagged in Stage D testing turned out to be
+no regression at all: investigation found no duplicate-title check had
+ever existed anywhere in the codebase (what James saw the first time
+was almost certainly the unrelated entries-cap message) — a real
+duplicate-title check has now been built from scratch and confirmed
+working. Also fixed this session, all confirmed live: Fill Codes/Pad
+Codes silently doing nothing on a flat taxonomy now show an explicit
+"nothing to do" notice instead; picking "Numeric Only" in the wizard now
+opens the real Auto Code dialog instead of leaving every code blank; a
+duplicate-name dialog opened from a keyboard Enter press was
+self-dismissing within the same keystroke (fixed); and alpha mnemonic
+"Suggest Codes" could strand a row with literally no valid ascending
+code available (fixed) — the wizard's coding prompt now also offers a
+"Systematic Gap-Coding" choice alongside Mnemonic. Two commercial
+decisions from James, still not yet built: a 30-day free trial is going
+ahead; a discounted "Maintenance" tier is a real idea but deliberately
+deferred until there are actual subscribers to learn from (§4).*
 
 *Version history: v 1.01 — first version stamp applied to this file
 (2026-10-14). v 1.02 — same evening, after PRs #230–#235 (see §0): Promote/
@@ -263,7 +276,68 @@ Insert-Row/Mark-as-Delete on locked taxonomies) for subscribers who've
 finished building and are just maintaining what's already live in their
 ERP -- deliberately deferred until there are real subscribers to learn
 from, needing no architecture work now since every plan's limits already
-live as ordinary Supabase data, not hardcoded.
+live as ordinary Supabase data, not hardcoded. v 1.23 (2026-12-03) —
+**Stage E built and mostly tested live.** The Library duplicate-name
+regression James flagged during Stage D testing was investigated first:
+no duplicate-title check had ever existed anywhere in the codebase (the
+one-time 0006 dedupe migration was a historical seeding-race cleanup,
+unrelated) -- concluded this was new functionality, not a regression,
+and built a real one from scratch (add-to-Library, New Version, and
+Library-sidebar rename all now block a title collision under the same
+heading). Two real bugs found and fixed while shipping it: a duplicate-
+name dialog opened by a keyboard Enter press was self-dismissing within
+the same keystroke, since the same keystroke also reached App.tsx's
+global "Enter confirms the open dialog" handler after React had already
+committed the new dialog to the DOM -- fixed by stopping that keystroke's
+propagation (MessageDialog's overlay click-to-dismiss was also hardened
+generally against the same class of race). Separately, Fill Codes/Pad
+Codes in the wizard were silently doing nothing on a flat, single-level
+taxonomy (correct -- there's no ancestor column to carry a code into --
+but indistinguishable from broken); both now show an explicit "nothing
+to do" notice when that's genuinely the case. Then, picking "Numeric
+Only" in the wizard was found to leave every code blank with no
+automatic fill offered at all (its only existing auto-fill is mnemonic/
+first-letter, deliberately skipped for Numeric Only since it doesn't
+apply to pure numbers, but nothing stood in for it) -- fixed by opening
+the existing "Auto Code" dialog (gap choice, numeric-overflow handling),
+pre-set to Numeric Only, instead. **Stage E's own two pieces then
+shipped and were tested live, round by round:** (1) the paid-subscriber
+report -- a supervisor-only "Paid Subscribers" toolbar button showing
+every current paid subscriber (plan, billing period, status, renewal
+date) with its own CSV download, plus a "N new paid subscribers since
+you last checked" banner alongside the existing new-sign-ups one;
+"paid" is read from the live subscription_plans pricing data, never a
+hardcoded plan-key list. (2) The starred-Library-update mechanism --
+`supabase/0015` added a `source_updated_at` column, stamped with the
+source starter sample's own `updated_at` at copy time, letting the app
+tell "my copy is now stale" apart from "I never had a copy" (the copy's
+own `updated_at` can't be reused for this, since it changes on the
+subscriber's own edits and says nothing about the original). "Check for
+New Samples" now also shows an "already have it, but updated" section
+(replace in place on explicit confirm, keeping the subscriber's own
+title) and a third section for a copy whose source has since been
+un-starred or deleted, asked (at James's explicit direction, after he
+found the first version left this silent) to Keep (sever the link,
+becomes an ordinary entry) or Remove (delete, behind its own confirm).
+Live-testing this (via a two-account setup, since the supervisor account
+owns the originals rather than copies) surfaced one more real bug: the
+supervisor's own 26 starter-sample originals were themselves listing as
+"new" in Check for New Samples, since the existing check only ever
+excluded a sample already *copied*, never one already owned outright --
+fixed. **Stage E's email-notification half (telling subscribers an
+update exists, via the existing Resend/pg_net infrastructure used for
+the sign-up and renewal-reminder emails) is the one piece not yet
+built -- see §6.** Separately, two more real bugs surfaced testing the
+wizard's alpha "Suggest Codes" with deliberately adversarial test data:
+mnemonic coding could strand a row with literally no valid ascending
+code available at all (e.g. codes "F", blank, "G" -- nothing sorts
+between F and G, so the blank row's only options were already taken) --
+fixed in `suggestMnemonicCodes` so a sibling-group failure now blocks
+every later sibling in that group too, rather than risking the same
+trap. At James's request, the wizard's coding-stage prompt also gained a
+third choice, "Systematic Gap-Coding," alongside Mnemonic and manual
+entry -- it opens the same Auto Code dialog, since Mnemonic can run dry
+on short or repetitive wording but Systematic never does.
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -1508,12 +1582,25 @@ re-deriving any of this.
 - [ ] Decide the "Maintenance" tier's exact numbers (discount %, new-
       taxonomy caps) once there are actual subscribers to learn from —
       deliberately deferred, not forgotten; see §4.
-- [ ] Investigate a Library duplicate-name detection regression James
-      flagged as a separate issue during Stage D testing (2026-11-25): it
-      caught a duplicate name the first time, then let one through in a
-      later, separate session. Not yet looked into.
-- [ ] Build the paid-subscriber report and the starred-Library-update
-      notification feature (Stage E, §4 — both new asks, agreed 2026-11-24).
+- [x] ~~Investigate a Library duplicate-name detection regression James
+      flagged as a separate issue during Stage D testing~~ — resolved,
+      2026-12-02/03: no duplicate-title check had ever existed anywhere
+      in the codebase (not a regression); a real one has now been built
+      (Add to Library, New Version, and Library-sidebar rename all block
+      a title collision under the same heading) and confirmed working.
+- [x] ~~Build the paid-subscriber report~~ — done, 2026-12-03, confirmed
+      working live: a supervisor-only "Paid Subscribers" toolbar button
+      (full current list + CSV) plus a "new paid subscriber" banner.
+- [x] ~~Build the starred-Library-update subscriber-facing mechanism~~ —
+      done, 2026-12-03, confirmed working live (via a two-account test):
+      "Check for New Samples" now also surfaces a held copy whose source
+      has been updated (replace in place) or removed/un-starred (Keep or
+      Remove).
+- [ ] Build the starred-Library-update **email notification** (Stage E's
+      other, not-yet-built half, §4): when James updates a starter
+      sample, email the subscribers who hold a copy of it via the
+      existing Resend/pg_net infrastructure, pointing them at "Check for
+      New Samples" (now that it actually surfaces an update — see above).
 - [ ] Update the WordPress pricing snippet to the new 4-tier structure once
       dollar amounts are final, then give James the WordPress publishing
       walkthrough for the first time, including the `REPLACE_WITH_CONTACT`
