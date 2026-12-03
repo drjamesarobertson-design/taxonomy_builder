@@ -92,6 +92,7 @@ import {
   applyStarterSampleUpdate,
   listOrphanedStarterCopies,
   keepOrphanedStarterCopy,
+  notifyStarterSampleUpdate,
 } from './library';
 import type { LibraryCategory, LibraryEntry, LibraryExportBundle } from './library';
 import { bumpFileVersion } from './fileVersion';
@@ -1341,6 +1342,28 @@ export default function App() {
       })
       .catch(reportLibraryError)
       .finally(() => setOrphanActionEntryId(null));
+  }
+
+  // Stage E part 2b (James's ask): the supervisor-only "Notify Subscribers of Update" context
+  // menu item -- emails everyone holding a copy of this starter sample, via the Resend/pg_net
+  // Postgres function (supabase/0016). Confirmed first since it emails real subscribers; the
+  // result (how many were actually notified) is reported back the same way, not left silent.
+  function handleNotifyStarterSampleUpdate(entry: LibraryEntry) {
+    confirmWithBeep(
+      `Email everyone who holds a copy of "${entry.project.title || '(untitled)'}" to let them know it's been updated?`,
+      () => {
+        notifyStarterSampleUpdate(entry.id)
+          .then((count) => {
+            alertWithBeep(
+              count === 0
+                ? 'No subscribers currently hold a copy of this sample — nothing to notify.'
+                : `Notified ${count} subscriber${count === 1 ? '' : 's'} who hold${count === 1 ? 's' : ''} a copy of this sample.`,
+            );
+          })
+          .catch(reportLibraryError);
+      },
+      { confirmLabel: 'Notify Subscribers' },
+    );
   }
 
   function handleImportNewSamples(ids: string[]) {
@@ -3019,6 +3042,7 @@ export default function App() {
         onRemove={setLibraryRemoveTarget}
         onImport={handleImportLibrary}
         onSetStarterSample={handleSetStarterSample}
+        onNotifyStarterSampleUpdate={handleNotifyStarterSampleUpdate}
         newSampleCandidates={newSampleCandidates}
         sampleUpdates={sampleUpdates}
         onApplyStarterSampleUpdate={handleApplyStarterSampleUpdate}

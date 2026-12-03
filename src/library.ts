@@ -537,6 +537,18 @@ export async function keepOrphanedStarterCopy(id: string): Promise<void> {
   await putEntry({ ...existing, sourceSampleId: null, sourceUpdatedAt: null, updatedAt: new Date().toISOString() });
 }
 
+/** Stage E part 2b (James's ask): the supervisor-facing push counterpart to
+ * listStarterSampleUpdates/applyStarterSampleUpdate above -- emails every subscriber who holds a
+ * copy of this starter sample that it's been updated, pointing them at "Check for New Samples"
+ * (part 2a) rather than changing their copy itself. Runs entirely as a Postgres function
+ * (supabase/0016, reusing the same pg_net/Vault Resend pattern as the sign-up and renewal-
+ * reminder emails) restricted to the supervisor account; returns how many were actually emailed. */
+export async function notifyStarterSampleUpdate(sampleId: string): Promise<number> {
+  const { data, error } = await supabase.rpc('notify_starter_sample_update', { p_sample_id: sampleId });
+  if (error) throw new Error(error.message);
+  return data as number;
+}
+
 // Export/Import Library: James's request for a way to (a) carry his Library to a new machine —
 // this account's Library now already follows them to any device (see the file-level comment
 // above), but Export/Import remains useful for handing a curated subset to interested parties as
