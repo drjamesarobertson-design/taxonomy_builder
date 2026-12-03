@@ -427,7 +427,13 @@ async function listAllStarterSamples(): Promise<LibraryEntry[]> {
 export async function listNewStarterSamples(): Promise<LibraryEntry[]> {
   const [mine, samples] = await Promise.all([listLibraryEntries(), listAllStarterSamples()]);
   const alreadyHave = new Set(mine.map((e) => e.sourceSampleId).filter((id): id is string => id !== null));
-  return samples.filter((s) => !alreadyHave.has(s.id));
+  // James's report (2026-12-03): the supervisor account owns the starter-sample originals
+  // themselves (sourceSampleId null -- they were never copied FROM anything), so the check above
+  // alone never excludes them, and every one of his own samples showed up as "new" to him. A
+  // sample whose id is already one of the signed-in user's own entries' ids obviously can't be
+  // "new" either, regardless of whether it's a copy or the original itself.
+  const myIds = new Set(mine.map((e) => e.id));
+  return samples.filter((s) => !myIds.has(s.id) && !alreadyHave.has(s.id));
 }
 
 /** Copies the chosen subset of `listNewStarterSamples()`'s own results into the signed-in user's
