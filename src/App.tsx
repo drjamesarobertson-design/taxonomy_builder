@@ -90,6 +90,8 @@ import {
   importSelectedStarterSamples,
   listStarterSampleUpdates,
   applyStarterSampleUpdate,
+  listOrphanedStarterCopies,
+  keepOrphanedStarterCopy,
 } from './library';
 import type { LibraryCategory, LibraryEntry, LibraryExportBundle } from './library';
 import { bumpFileVersion } from './fileVersion';
@@ -906,6 +908,12 @@ export default function App() {
   // at a time, by its own deliberate click, never as a multi-select batch (James's ask: this
   // should never look like a routine bulk action the way adding new samples is).
   const [applyingUpdateEntryId, setApplyingUpdateEntryId] = useState<string | null>(null);
+  // James's ask: a subscriber's own copy of a starter sample that's since been un-starred or
+  // deleted should be asked whether to keep it (as an ordinary, fully independent entry from then
+  // on) or remove it -- never left silently as-is, never silently deleted either. Same fetch/
+  // dialog round trip as sampleUpdates above.
+  const [orphanedCopies, setOrphanedCopies] = useState<LibraryEntry[] | null>(null);
+  const [orphanActionEntryId, setOrphanActionEntryId] = useState<string | null>(null);
   // James's report: "Check for New Samples" gave no sign it was running at all with ~25 samples
   // to check against — looking like nothing had happened, a repeated click (there was nothing to
   // stop it) left him with everything copied in four times over. checkingNewSamples disables/
@@ -1288,10 +1296,11 @@ export default function App() {
   function handleCheckForNewSamples() {
     if (checkingNewSamples) return;
     setCheckingNewSamples(true);
-    Promise.all([listNewStarterSamples(), listStarterSampleUpdates()])
-      .then(([newSamples, updates]) => {
+    Promise.all([listNewStarterSamples(), listStarterSampleUpdates(), listOrphanedStarterCopies()])
+      .then(([newSamples, updates, orphaned]) => {
         setNewSampleCandidates(newSamples);
         setSampleUpdates(updates);
+        setOrphanedCopies(orphaned);
       })
       .catch(reportLibraryError)
       .finally(() => setCheckingNewSamples(false));
@@ -1307,6 +1316,31 @@ export default function App() {
       })
       .catch(reportLibraryError)
       .finally(() => setApplyingUpdateEntryId(null));
+  }
+
+  function handleKeepOrphanedCopy(id: string) {
+    if (orphanActionEntryId) return;
+    setOrphanActionEntryId(id);
+    keepOrphanedStarterCopy(id)
+      .then(() => {
+        setOrphanedCopies((prev) => (prev ? prev.filter((e) => e.id !== id) : prev));
+        refreshLibrary();
+      })
+      .catch(reportLibraryError)
+      .finally(() => setOrphanActionEntryId(null));
+  }
+
+  function handleRemoveOrphanedCopy(id: string) {
+    if (orphanActionEntryId) return;
+    setOrphanActionEntryId(id);
+    deleteLibraryEntry(id)
+      .then(() => {
+        setOrphanedCopies((prev) => (prev ? prev.filter((e) => e.id !== id) : prev));
+        if (id === currentLibraryEntryId) setCurrentLibraryEntryId(null);
+        refreshLibrary();
+      })
+      .catch(reportLibraryError)
+      .finally(() => setOrphanActionEntryId(null));
   }
 
   function handleImportNewSamples(ids: string[]) {
@@ -2989,6 +3023,10 @@ export default function App() {
         sampleUpdates={sampleUpdates}
         onApplyStarterSampleUpdate={handleApplyStarterSampleUpdate}
         applyingUpdateEntryId={applyingUpdateEntryId}
+        orphanedCopies={orphanedCopies}
+        onKeepOrphanedCopy={handleKeepOrphanedCopy}
+        onRemoveOrphanedCopy={handleRemoveOrphanedCopy}
+        orphanActionEntryId={orphanActionEntryId}
         checkingNewSamples={checkingNewSamples}
         onCheckForNewSamples={handleCheckForNewSamples}
         onImportNewSamples={handleImportNewSamples}
@@ -2997,6 +3035,7 @@ export default function App() {
           if (importNewSamplesProgress) return;
           setNewSampleCandidates(null);
           setSampleUpdates(null);
+          setOrphanedCopies(null);
         }}
         seedingStarterSamples={seedingStarterSamples}
         onBulkReplaceComplete={refreshLibrary}

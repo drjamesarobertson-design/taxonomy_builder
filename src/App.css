@@ -228,6 +228,12 @@
   padding: 0.3rem 0;
 }
 
+.library-sample-updates-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
 .library-export-checklist-item-preview {
   text-align: left;
   max-height: 12rem;

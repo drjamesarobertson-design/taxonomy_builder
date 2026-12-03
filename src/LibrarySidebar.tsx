@@ -44,6 +44,15 @@ interface LibrarySidebarProps {
    * just that row's own button, never the whole dialog (each replace is its own deliberate,
    * separately confirmed action, not a batch). */
   applyingUpdateEntryId: string | null;
+  /** James's ask: the subscriber's own copies whose source starter sample has since been
+   * un-starred or deleted -- asked whether to keep (sever the link, becomes an ordinary entry)
+   * or remove, never left silent and never silently deleted. Same fetch/dialog round trip. */
+  orphanedCopies: LibraryEntry[] | null;
+  onKeepOrphanedCopy: (id: string) => void;
+  onRemoveOrphanedCopy: (id: string) => void;
+  /** Non-null (the entry id) while one single Keep/Remove choice is being applied -- same
+   * per-row-only disabling as applyingUpdateEntryId above. */
+  orphanActionEntryId: string | null;
   /** True while the "Check for New Samples" request is in flight — James's report: with
    * ~25 samples to check against and nothing on screen saying so, a slow check looked like
    * nothing had happened, so a repeated click fired off another one underneath it. */
@@ -107,6 +116,10 @@ export default function LibrarySidebar({
   sampleUpdates,
   onApplyStarterSampleUpdate,
   applyingUpdateEntryId,
+  orphanedCopies,
+  onKeepOrphanedCopy,
+  onRemoveOrphanedCopy,
+  orphanActionEntryId,
   checkingNewSamples,
   onCheckForNewSamples,
   onImportNewSamples,
@@ -173,6 +186,9 @@ export default function LibrarySidebar({
   const [confirmUpdateTarget, setConfirmUpdateTarget] = useState<{ sample: LibraryEntry; myEntry: LibraryEntry } | null>(
     null,
   );
+  // Same reasoning as confirmUpdateTarget above, for "Remove" on an orphaned copy -- deleting is
+  // irreversible, so it gets its own explicit confirm rather than acting on the first click.
+  const [confirmRemoveOrphanTarget, setConfirmRemoveOrphanTarget] = useState<LibraryEntry | null>(null);
   // "View locked Taxonomies" (James's ask): a plain display filter, local to this component —
   // narrows every heading's list down to locked entries only, without touching what's actually
   // stored or how any other Library action works.
@@ -1036,7 +1052,8 @@ export default function LibrarySidebar({
             byCategory.set(e.category, list);
           });
           const updates = sampleUpdates ?? [];
-          const nothingToShow = newSampleCandidates.length === 0 && updates.length === 0;
+          const orphaned = orphanedCopies ?? [];
+          const nothingToShow = newSampleCandidates.length === 0 && updates.length === 0 && orphaned.length === 0;
           return (
             <div className="validation-overlay" onClick={importNewSamplesProgress ? undefined : onCloseNewSamples}>
               <div className="validation-dialog library-export-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
@@ -1049,6 +1066,37 @@ export default function LibrarySidebar({
                   <p>No new starter samples right now — you already have every one that's been marked.</p>
                 ) : (
                   <>
+                    {orphaned.length > 0 && (
+                      <div className="library-sample-updates">
+                        <p>
+                          {orphaned.length} of your copies {orphaned.length === 1 ? 'is' : 'are'} no longer marked as a
+                          starter sample (removed or un-starred) — keep it as your own, or remove it?
+                        </p>
+                        <ul className="library-sample-updates-list">
+                          {orphaned.map((entry) => (
+                            <li key={entry.id}>
+                              <span className="library-new-sample-title">{entry.project.title || '(untitled)'}</span>
+                              <span className="library-sample-updates-actions">
+                                <button
+                                  type="button"
+                                  disabled={orphanActionEntryId === entry.id}
+                                  onClick={() => onKeepOrphanedCopy(entry.id)}
+                                >
+                                  Keep
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={orphanActionEntryId === entry.id}
+                                  onClick={() => setConfirmRemoveOrphanTarget(entry)}
+                                >
+                                  Remove
+                                </button>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     {updates.length > 0 && (
                       <div className="library-sample-updates">
                         <p>
@@ -1159,6 +1207,34 @@ export default function LibrarySidebar({
                 }}
               >
                 Replace My Copy
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+    {confirmRemoveOrphanTarget &&
+      createPortal(
+        <div className="validation-overlay" onClick={() => setConfirmRemoveOrphanTarget(null)}>
+          <div className="validation-dialog" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+            <p>
+              Remove "{confirmRemoveOrphanTarget.project.title || '(untitled)'}" from your Library? This can't be
+              undone.
+            </p>
+            <div className="confirm-dialog-actions">
+              <button type="button" onClick={() => setConfirmRemoveOrphanTarget(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const entry = confirmRemoveOrphanTarget;
+                  setConfirmRemoveOrphanTarget(null);
+                  onRemoveOrphanedCopy(entry.id);
+                }}
+              >
+                Remove
               </button>
             </div>
           </div>

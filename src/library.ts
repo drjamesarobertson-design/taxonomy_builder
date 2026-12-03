@@ -513,6 +513,30 @@ export async function applyStarterSampleUpdate(myEntryId: string, sample: Librar
   });
 }
 
+/** James's ask: when a starter sample is un-starred or deleted, a subscriber who already holds a
+ * copy of it should be asked whether to keep it (as an ordinary, fully independent entry from
+ * here on) or remove it -- never left silently as-is with no say, and never silently deleted
+ * either. "Orphaned" means this copy's sourceSampleId no longer matches any CURRENTLY active
+ * starter sample -- whether that sample was deleted outright or just un-starred looks identical
+ * from the copy-holder's side, and gets the same choice either way. */
+export async function listOrphanedStarterCopies(): Promise<LibraryEntry[]> {
+  const [mine, samples] = await Promise.all([listLibraryEntries(), listAllStarterSamples()]);
+  const activeSampleIds = new Set(samples.map((s) => s.id));
+  return mine.filter((e) => e.sourceSampleId !== null && !activeSampleIds.has(e.sourceSampleId));
+}
+
+/** "Keep" response to an orphaned copy (listOrphanedStarterCopies) -- severs the link to its
+ * former source entirely, so it reads as an ordinary, fully independent entry from here on and is
+ * never asked about again (the orphan check above only ever looks at entries that still carry a
+ * sourceSampleId). "Remove" needs no counterpart function -- the existing deleteLibraryEntry
+ * already does exactly that. */
+export async function keepOrphanedStarterCopy(id: string): Promise<void> {
+  const entries = await listLibraryEntries();
+  const existing = entries.find((e) => e.id === id);
+  if (!existing) throw new Error('This Library entry no longer exists.');
+  await putEntry({ ...existing, sourceSampleId: null, sourceUpdatedAt: null, updatedAt: new Date().toISOString() });
+}
+
 // Export/Import Library: James's request for a way to (a) carry his Library to a new machine —
 // this account's Library now already follows them to any device (see the file-level comment
 // above), but Export/Import remains useful for handing a curated subset to interested parties as
