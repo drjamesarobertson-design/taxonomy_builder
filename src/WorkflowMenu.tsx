@@ -36,7 +36,6 @@ interface WorkflowMenuProps {
   onLoadGLAnalyser: () => void;
   onOpenGLBuilder: () => void;
   onViewPricing: () => void;
-  onViewAccount: () => void;
   helpText: HelpTextMap;
 }
 
@@ -66,17 +65,12 @@ export default function WorkflowMenu({
   onLoadGLAnalyser,
   onOpenGLBuilder,
   onViewPricing,
-  onViewAccount,
   helpText,
 }: WorkflowMenuProps) {
   return (
     <section className="workflow-menu">
       <h2>What would you like to do?</h2>
       <p className="workflow-menu-hint">
-        <a href="#" onClick={(e) => { e.preventDefault(); onViewAccount(); }}>
-          My Account
-        </a>
-        {' · '}
         <a href="#" onClick={(e) => { e.preventDefault(); onViewPricing(); }}>
           View Pricing
         </a>

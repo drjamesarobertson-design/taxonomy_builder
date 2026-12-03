@@ -3426,6 +3426,11 @@ export default function App() {
                 </button>
               </Tooltip>
             )}
+            <Tooltip field="btnMyAccount" helpText={helpText}>
+              <button type="button" className="toolbar-alt" onClick={() => setShowAccountPage(true)}>
+                My Account
+              </button>
+            </Tooltip>
             <Tooltip field="btnLogOut" helpText={helpText}>
               <button type="button" className="toolbar-alt" onClick={handleLogOut} title={`Signed in as ${authedEmail}`}>
                 Log Out
@@ -3537,7 +3542,6 @@ export default function App() {
             onLoadGLAnalyser={() => setShowGLAnalyserNotice(true)}
             onOpenGLBuilder={openGLBuilder}
             onViewPricing={() => setShowPricingPage(true)}
-            onViewAccount={() => setShowAccountPage(true)}
             helpText={helpText}
           />
         </>
