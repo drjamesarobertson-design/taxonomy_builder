@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.26*
+*Version: v 1.27*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -8,7 +8,34 @@ he shares this with) rather than as an engineering log — for the detailed,
 round-by-round build history, see `PROGRESS.md`; for the original functional
 specification, see `CLAUDE.md`.*
 
-*Last updated: 2026-12-03 — **Stage E is now fully built and tested
+*Last updated: 2026-12-07 — **Stage F is now complete.** The real
+Taxonomy Builder pricing page is live at
+`https://the-erp-doctor.com/taxonomy-builder-pricing/` — a standalone,
+self-contained WordPress "Custom HTML" block page (no plugin, no
+developer needed), built fresh against the current, confirmed 4-tier
+structure (Free/Basic/Advanced/Enterprise, the 30-day free trial
+called out at the top, the 25% Annual discount shown but labelled
+"Coming soon", the 21-day money-back guarantee). James reviewed the
+original pricing spreadsheet he'd supplied earlier and confirmed every
+open question in it had already been resolved in prior rounds and
+matches what's built — the only thing it didn't reflect was the free
+trial, now on the page. Walked through live, step by step: creating the
+WordPress page, pasting the Custom HTML, a real bug caught and fixed
+(the theme's own site-wide link styling made the solid blue button text
+illegible — fixed with explicit `!important` colour rules, including
+`:visited`, a common WordPress gotcha), and — at James's own prompt,
+pointing out there's no backend distinction at all between tiers —
+Enterprise's CTA was simplified from "Contact Us" to "Start Free Trial"
+to match the other three, since Stripe treats all three paid tiers
+identically. The app's own "View Pricing" link (landing menu and the
+pre-signup Login screen) now points straight at this real page instead
+of opening the old in-app overlay, which has been deleted outright along
+with its now-dead CSS. **With this, every item on the agreed Stage A–G
+delivery plan is built and live except Stage G itself (go-live: Stripe
+to live mode, banking details, one real test payment) — entirely
+James's own call on timing, not blocked on any engineering.**
+
+*Last updated (previous entry): 2026-12-03 — **Stage E is now fully built and tested
 live, both halves**: the paid-subscriber report, the starred-Library-
 update subscriber-facing mechanism (pull an update in, or Keep/Remove a
 copy whose source was un-starred or deleted), and now also the
@@ -512,7 +539,24 @@ wasn't -- `handleCheckoutSessionCompleted` hardcoded `status: 'active'`
 on every first grant rather than reading the subscription's real status,
 already available in the same API call made for `current_period_end`
 (PR #326). All of it confirmed working live by James himself walking
-through Stripe's dashboard and the app together.
+through Stripe's dashboard and the app together. v 1.27 (2026-12-07) --
+**Stage F complete**: built and published a fresh WordPress pricing
+page at `https://the-erp-doctor.com/taxonomy-builder-pricing/` against
+the current 4-tier structure (James first asked for a review of his
+original pricing spreadsheet -- confirmed every open question in it
+was already resolved in prior rounds and matches what's built, bar the
+free trial, now added to the page); a real bug found and fixed live
+(the WordPress theme's own site-wide link colours made the solid blue
+CTA buttons illegible -- fixed with explicit `!important` colour rules
+including `:visited`); and, at James's own prompt, simplified
+Enterprise's CTA from "Contact Us" to "Start Free Trial" to match the
+other tiers, since Stripe treats all three paid tiers identically with
+no backend distinction. The app's "View Pricing" link (landing menu and
+the pre-signup Login screen) now points straight at the real page;
+`PricingPage.tsx` (the old in-app overlay) is deleted outright, along
+with its dead CSS. **Every item on the agreed Stage A-G delivery plan
+is now built and live except Stage G itself (go-live) -- entirely
+James's own call on timing, not blocked on any engineering.**
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -1228,17 +1272,18 @@ Toolbar "Folders ▾" menu:
 - Three ERP Doctor book recommendations (Amazon links) on the bottom of the
   signed-in landing menu.
 
-### Commercial groundwork (not yet live)
-- A **Pricing** page (reachable from the Login screen and the signed-in
-  landing menu) presenting a draft three-tier model — see §4. Explicitly
-  marked as a draft under review; there is no working checkout yet. **Still
-  showing the old 3-tier numbers as of 2026-11-24** — the newly-agreed
-  4-tier structure (§4) hasn't been built into the app yet (Stage D/F).
-- The same draft pricing has also been prepared as a **standalone WordPress
-  snippet** (delivered to James as a file, not part of this repository) for
-  the-erp-doctor.com marketing site — see §0 for its exact delivery status.
-  Also still the old 3-tier version; updating it to the new structure is
-  Stage F (§4).
+### Commercial — live
+- **Billing is fully live**: a signed-in subscriber sees their own plan,
+  status and limits on the "My Account" page (top-right toolbar), can
+  start a 30-day free trial on any paid tier straight from there, and —
+  once already paying — manage, switch, or cancel entirely through
+  Stripe's own hosted Billing Portal. See §4.
+- **"View Pricing"** (reachable from the Login screen and the signed-in
+  landing menu) links straight to the real, live pricing page at
+  `https://the-erp-doctor.com/taxonomy-builder-pricing/` — a standalone
+  WordPress page, not part of this repository, built against the current
+  4-tier structure. The old in-app Pricing overlay (a stale pre-Stripe
+  mockup) has been removed entirely — see §0.
 
 ---
 
@@ -1474,12 +1519,15 @@ infrastructure as the auth emails (see below).
    just starter samples; the "subscription expired, renew here"
    hard-block screen, confirmed via a real Stripe test-mode renewal.
    See §0 for the full breakdown.
-5. **Stage E — reporting & notifications**: the paid-subscriber report; the
-   starred-Library-update notification feature.
-6. **Stage F — WordPress**: update the already-delivered HTML pricing
-   snippet (§4 below) to the new 4-tier structure once dollar amounts are
-   final; walk James through pasting it into a WordPress Custom HTML block
-   (never done yet); fill in the `REPLACE_WITH_CONTACT` placeholder.
+5. **Stage E — reporting & notifications** — **done, 2026-12-03**: the
+   paid-subscriber report; the starred-Library-update subscriber-facing
+   mechanism and its email notification. See §0.
+6. **Stage F — WordPress** — **done, 2026-12-07**: a fresh pricing page
+   built against the current 4-tier structure and published at
+   `https://the-erp-doctor.com/taxonomy-builder-pricing/` (a standalone
+   WordPress "Custom HTML" block page, no plugin needed); the app's own
+   "View Pricing" now links straight to it, and the old in-app Pricing
+   overlay is deleted. See §0.
 7. **Stage G — go live**: Stripe account to live mode (banking/payout
    details added at this point, not before); one real, small end-to-end
    test payment; launch.
@@ -1607,19 +1655,20 @@ Site: `https://the-erp-doctor.com/`; admin: `https://the-erp-doctor.com/admin`
 billing or Outlook work above touches the WordPress marketing site — the
 paywall logic lives entirely in this app plus Supabase plus Stripe.
 
-A standalone WordPress-ready pricing snippet (self-contained `<div>` +
-`<style>`, pastes into a WordPress "Custom HTML" block, no plugin or
-developer needed) was delivered to James earlier as a file, built against
-the old 3-tier draft — still not pasted into the-erp-doctor.com (Stage F,
-§4). It needs updating to the new 4-tier structure once James finalises the
-dollar break-points, and still has the `REPLACE_WITH_CONTACT` placeholder
-on its "Contact Us" link waiting to be filled in. The WordPress-side
-walkthrough itself (block editor vs. classic editor, etc.) hasn't been
-given yet — give it step by step when James is ready for Stage F. If direct
-edits to the WordPress site are ever needed, the safe way to grant access is
-a WordPress **Application Password** (Users → Profile → Application
-Passwords in `wp-admin`) scoped just for that purpose — not the real admin
-login.
+**Stage F done, 2026-12-07**: a standalone, self-contained pricing page
+(`<div>` + `<style>`, a single WordPress "Custom HTML" block, no plugin
+or developer needed) is live at
+`https://the-erp-doctor.com/taxonomy-builder-pricing/`, built fresh
+against the current 4-tier structure (replacing an earlier, never-
+published file built against the old 3-tier draft). "Contact Us" was
+simplified to "Start Free Trial" at James's own prompt (Stripe treats
+all three paid tiers identically, so there's no reason Enterprise
+needs a different, non-self-serve path). If direct edits to the
+WordPress site are ever needed again, the safe way to grant access is a
+WordPress **Application Password** (Users → Profile → Application
+Passwords in `wp-admin`) scoped just for that purpose — not the real
+admin login (not needed for this round; James pasted the HTML himself
+each time, straight into the Custom HTML block).
 
 ---
 
@@ -1827,14 +1876,17 @@ re-deriving any of this.
       'active'` on first grant rather than reading the subscription's
       real status; confirmed, at James's own explicit check, that this
       was a real gap and not a test-mode artifact.
-- [ ] Update the WordPress pricing snippet to the new 4-tier structure once
-      dollar amounts are final, then give James the WordPress publishing
-      walkthrough for the first time, including the `REPLACE_WITH_CONTACT`
-      placeholder, and point "View Pricing" at it (Stage F, §4).
-- [ ] Outlook 365 Microsoft Graph app registration — explicitly parked by
-      James, 2026-12-03: unrelated to the commercial/payment setup; hold
-      until payment and the website (Stage F) are done. Do not re-raise
-      without a real reason. See §4.
+- [x] ~~Build and publish the WordPress pricing page, and point "View
+      Pricing" at it~~ — done, 2026-12-07 (PR #328, Stage F): a fresh
+      page built against the current 4-tier structure, live at
+      `https://the-erp-doctor.com/taxonomy-builder-pricing/`; the app's
+      "View Pricing" now links there, and the old in-app overlay is
+      deleted. See §0.
+- [ ] Outlook 365 Microsoft Graph app registration — was explicitly
+      parked by James, 2026-12-03, until payment and the website (Stage
+      F) are both done; Stage F is now done, so this is unblocked
+      whenever James wants to raise it himself — do not raise it
+      proactively. See §4.
 
 *See §0 above for the immediate "pick up here" summary of this list.*
 
