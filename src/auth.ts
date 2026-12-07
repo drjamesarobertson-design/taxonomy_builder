@@ -66,6 +66,22 @@ export async function signUp(
   return { error: null, needsEmailConfirmation: data.session === null };
 }
 
+/** James's report (2026-12-07): a confirmation link that sits unclicked for a while (he was
+ * pulled into a meeting) simply expires -- Supabase redirects back to the app with
+ * `#error=access_denied&error_code=otp_expired` in the URL, which this app wasn't reading at
+ * all, and a login attempt on the still-unconfirmed account just says "Email not confirmed"
+ * with no way forward from there. This resends a fresh confirmation email on demand, the same
+ * way signUp's own first email was sent (`emailRedirectTo` set explicitly for the same reason
+ * noted on signUp, above). */
+export async function resendConfirmation(email: string): Promise<{ error: string | null }> {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim(),
+    options: { emailRedirectTo: window.location.origin + window.location.pathname },
+  });
+  return { error: error?.message ?? null };
+}
+
 /** Sends the "click here to reset your password" email. `redirectTo` points back at this same
  * app; Supabase appends its own recovery token to that URL, which App.tsx's onAuthStateChange
  * listener picks up as a PASSWORD_RECOVERY event. */

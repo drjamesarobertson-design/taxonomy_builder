@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { signIn, signUp, sendPasswordReset } from './auth';
+import { signIn, signUp, sendPasswordReset, resendConfirmation } from './auth';
 import Logo from './Logo';
 
 interface LoginProps {
@@ -55,11 +55,52 @@ export default function Login({ onSuccess }: LoginProps) {
   // convention, so it's unmissable and gets the same Enter-to-dismiss App.tsx already wires up
   // for that class — replaces the small inline paragraph this used to be.
   const [showConfirmEmailNotice, setShowConfirmEmailNotice] = useState(false);
+  // James's report (2026-12-07): a confirmation link left unclicked for a while had simply
+  // expired -- Supabase redirects back here with `#error=...&error_code=otp_expired&...` in the
+  // URL, which went completely unread, leaving the user staring at a cryptic URL with no
+  // explanation and no way forward. Read it once on mount, show a plain-English message instead,
+  // and strip the fragment from the address bar so a reload doesn't keep re-showing it.
+  const [resending, setResending] = useState(false);
+  const [resendSent, setResendSent] = useState(false);
+  // True whenever the only way forward is a fresh confirmation email -- either this page just
+  // loaded off an expired confirmation link, or a login attempt just failed because the account
+  // is still unconfirmed. Both cases need the exact same "Resend confirmation email" action.
+  const [resendAvailable, setResendAvailable] = useState(false);
+  useEffect(() => {
+    const hashParams = new URLSearchParams(window.location.hash.slice(1));
+    const errorCode = hashParams.get('error_code');
+    if (!errorCode) return;
+    setInfo(
+      errorCode === 'otp_expired'
+        ? 'That confirmation link had expired. Enter your email below and click "Resend confirmation email" to get a new one.'
+        : (hashParams.get('error_description') ?? 'That link is no longer valid.').replace(/\+/g, ' '),
+    );
+    if (errorCode === 'otp_expired') setResendAvailable(true);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, []);
+
+  async function handleResendConfirmation() {
+    if (!email.trim()) {
+      setError('Enter your email above first, then click "Resend confirmation email".');
+      return;
+    }
+    setResending(true);
+    setError(null);
+    const { error: err } = await resendConfirmation(email);
+    setResending(false);
+    if (err) {
+      setError(err);
+      return;
+    }
+    setResendSent(true);
+  }
 
   function switchMode(next: Mode) {
     setMode(next);
     setError(null);
     setInfo(null);
+    setResendSent(false);
+    setResendAvailable(false);
     setPassword('');
     setConfirmPassword('');
     setFullName('');
@@ -71,10 +112,14 @@ export default function Login({ onSuccess }: LoginProps) {
     e.preventDefault();
     setChecking(true);
     setError(null);
+    setResendSent(false);
     const { error: err } = await signIn(email, password);
     setChecking(false);
     if (err) {
       setError(err);
+      // Supabase's own verbatim message for this exact case -- the one other path (besides an
+      // expired link) to the same stuck state, so it gets the same way out.
+      setResendAvailable(err === 'Email not confirmed');
       return;
     }
     // .toLowerCase() matches Supabase's own normalization of session.user.email -- without it,
@@ -172,6 +217,15 @@ export default function Login({ onSuccess }: LoginProps) {
           </label>
           {info && <p className="login-info">{info}</p>}
           {error && <p className="login-error">{error}</p>}
+          {resendAvailable && (
+            resendSent ? (
+              <p className="login-info">Confirmation email sent — check your inbox.</p>
+            ) : (
+              <button type="button" onClick={handleResendConfirmation} disabled={resending}>
+                {resending ? 'Sending…' : 'Resend confirmation email'}
+              </button>
+            )
+          )}
           <button type="submit" disabled={checking}>
             {checking ? 'Checking…' : 'Log In'}
           </button>
