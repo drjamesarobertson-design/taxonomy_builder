@@ -20,6 +20,17 @@ const PRICING_URL = 'https://the-erp-doctor.com/taxonomy-builder-pricing/';
 // just enough to catch a missing country code rather than fully validating real numbers.
 const MOBILE_NUMBER_PATTERN = /^\+[1-9]\d[\d ]{5,17}$/;
 
+// James's report (2026-12-07): a stray "/" typo in the mobile number tripped the pattern above
+// with no clue which character was the problem -- the field now strips anything that isn't a
+// digit as it's typed, so a typo like that can never be entered in the first place rather than
+// only being caught afterwards. The leading "+" is kept if it was there (it's the one non-digit
+// character the field allows, and only in the leftmost position); everything else non-digit,
+// wherever it appears, is simply dropped.
+function sanitizeMobileNumber(raw: string): string {
+  const leadingPlus = raw.trimStart().startsWith('+') ? '+' : '';
+  return leadingPlus + raw.replace(/\D/g, '');
+}
+
 export default function Login({ onSuccess }: LoginProps) {
   // James's ask: a "Get Started Free" link from the marketing site (the-erp-doctor.com) should
   // land straight on the registration form, not the ordinary login form -- a plain ?mode=register
@@ -206,7 +217,7 @@ export default function Login({ onSuccess }: LoginProps) {
             <input
               type="tel"
               value={mobileNumber}
-              onChange={(e) => setMobileNumber(e.target.value)}
+              onChange={(e) => setMobileNumber(sanitizeMobileNumber(e.target.value))}
               required
               placeholder="+44 7700 900123"
               autoComplete="tel"
