@@ -45,7 +45,6 @@ import TooltipQuickEdit from './TooltipQuickEdit';
 import Tooltip from './Tooltip';
 import HelpIcon from './HelpIcon';
 import HelpPage from './HelpPage';
-import PricingPage from './PricingPage';
 import AccountPage from './AccountPage';
 import { useMenuTooltip, MenuTooltipPortal } from './menuTooltip';
 import NewTaxonomyForm from './NewTaxonomyForm';
@@ -589,7 +588,6 @@ export default function App() {
   // project open or not — reusing the exact same help-text.csv data as every tooltip (Tooltip.tsx,
   // menuTooltip.tsx) and the setup screens' own "?" HelpIcon.
   const [showHelpPage, setShowHelpPage] = useState(false);
-  const [showPricingPage, setShowPricingPage] = useState(false);
   const [showAccountPage, setShowAccountPage] = useState(false);
 
   // Lock Taxonomy menu (James's ask): the plain "Lock Taxonomy" button becomes a small dropdown
@@ -3541,7 +3539,6 @@ export default function App() {
             onDismissResume={handleDismissResume}
             onLoadGLAnalyser={() => setShowGLAnalyserNotice(true)}
             onOpenGLBuilder={openGLBuilder}
-            onViewPricing={() => setShowPricingPage(true)}
             helpText={helpText}
           />
         </>
@@ -3772,7 +3769,6 @@ export default function App() {
           onClose={() => setF1EditField(null)}
         />
       )}
-      {showPricingPage && <PricingPage onClose={() => setShowPricingPage(false)} />}
       {showAccountPage && authedEmail && (
         <AccountPage onClose={() => setShowAccountPage(false)} email={authedEmail} limits={planLimits} />
       )}

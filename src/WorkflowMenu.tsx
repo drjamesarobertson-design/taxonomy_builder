@@ -35,9 +35,13 @@ interface WorkflowMenuProps {
    * for the eventual full software). */
   onLoadGLAnalyser: () => void;
   onOpenGLBuilder: () => void;
-  onViewPricing: () => void;
   helpText: HelpTextMap;
 }
+
+// James's decision (2026-12-03): the in-app Pricing panel never matched the real, live
+// Stripe-backed prices, so it's retired -- "View Pricing" now links straight to the real
+// pricing page on the marketing site instead of opening an in-app overlay.
+const PRICING_URL = 'https://the-erp-doctor.com/taxonomy-builder-pricing/';
 
 // One tooltip field per fixed WORKFLOW_LEVELS entry — "workflowLevelSimpleTaxonomy",
 // "workflowLevelAdvancedComplexityTaxonomy", etc.
@@ -64,14 +68,13 @@ export default function WorkflowMenu({
   onDismissResume,
   onLoadGLAnalyser,
   onOpenGLBuilder,
-  onViewPricing,
   helpText,
 }: WorkflowMenuProps) {
   return (
     <section className="workflow-menu">
       <h2>What would you like to do?</h2>
       <p className="workflow-menu-hint">
-        <a href="#" onClick={(e) => { e.preventDefault(); onViewPricing(); }}>
+        <a href={PRICING_URL} target="_blank" rel="noopener noreferrer">
           View Pricing
         </a>
       </p>

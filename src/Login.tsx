@@ -2,13 +2,17 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { signIn, signUp, sendPasswordReset } from './auth';
 import Logo from './Logo';
-import PricingPage from './PricingPage';
 
 interface LoginProps {
   onSuccess: (email: string) => void;
 }
 
 type Mode = 'login' | 'register' | 'forgot';
+
+// James's decision (2026-12-03): the in-app Pricing panel never matched the real, live
+// Stripe-backed prices, so it's retired -- "View Pricing" now links straight to the real
+// pricing page on the marketing site instead of opening an in-app overlay.
+const PRICING_URL = 'https://the-erp-doctor.com/taxonomy-builder-pricing/';
 
 // The sign-on gate shown before anything else (App.tsx). Backed by Supabase (auth.ts) — real
 // accounts, real password hashing/reset, not the static hardcoded list this used to be.
@@ -40,7 +44,6 @@ export default function Login({ onSuccess }: LoginProps) {
   // convention, so it's unmissable and gets the same Enter-to-dismiss App.tsx already wires up
   // for that class — replaces the small inline paragraph this used to be.
   const [showConfirmEmailNotice, setShowConfirmEmailNotice] = useState(false);
-  const [showPricing, setShowPricing] = useState(false);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -127,7 +130,7 @@ export default function Login({ onSuccess }: LoginProps) {
         James A Robertson and Associates Limited
       </p>
       <p className="login-switch-mode">
-        <a href="#" onClick={(e) => { e.preventDefault(); setShowPricing(true); }}>
+        <a href={PRICING_URL} target="_blank" rel="noopener noreferrer">
           View Pricing
         </a>
       </p>
@@ -289,10 +292,6 @@ export default function Login({ onSuccess }: LoginProps) {
             </button>
           </div>
         </div>
-      )}
-
-      {showPricing && (
-        <PricingPage onClose={() => setShowPricing(false)} onCreateAccount={() => { setShowPricing(false); switchMode('register'); }} />
       )}
     </div>
   );
