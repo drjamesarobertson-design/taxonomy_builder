@@ -28,7 +28,15 @@ export interface SignUpProfile {
  * what sent James's first confirmation link to a dead localhost address instead of the actual
  * deployed site. Supabase will only actually honour this value if the exact URL is also listed
  * in the project's Authentication -> URL Configuration -> Redirect URLs allowlist; setting it
- * here alone isn't enough on its own.
+ * here alone isn't enough on its own. Also preserves the page's own query string (not just its
+ * path) -- James's ask (2026-12-07): clicking a specific tier's "Start Free Trial" button on the
+ * public pricing page passes which tier as `?plan=...` on this app's own URL, and that has to
+ * survive the email round trip so App.tsx can still see it once the user clicks the confirmation
+ * link and is signed in, however much later that turns out to be. If Supabase's own Redirect
+ * URLs allowlist (Authentication -> URL Configuration) is ever set to an exact URL rather than a
+ * wildcard, a `?plan=...` suffix could cause it to reject this and silently fall back to the
+ * project's default Site URL instead -- worth confirming there if a signup from a tier-specific
+ * link ever seems to lose track of which plan was requested.
  * `profile` (James's ask) is stored as Supabase Auth user metadata via `options.data` — no
  * separate database table needed for this; it shows up on each user's record in the Supabase
  * dashboard (Authentication -> Users).
@@ -48,7 +56,7 @@ export async function signUp(
     email: email.trim(),
     password,
     options: {
-      emailRedirectTo: window.location.origin + window.location.pathname,
+      emailRedirectTo: window.location.origin + window.location.pathname + window.location.search,
       data: {
         full_name: profile.fullName.trim(),
         company_name: profile.companyName.trim(),
@@ -77,7 +85,7 @@ export async function resendConfirmation(email: string): Promise<{ error: string
   const { error } = await supabase.auth.resend({
     type: 'signup',
     email: email.trim(),
-    options: { emailRedirectTo: window.location.origin + window.location.pathname },
+    options: { emailRedirectTo: window.location.origin + window.location.pathname + window.location.search },
   });
   return { error: error?.message ?? null };
 }

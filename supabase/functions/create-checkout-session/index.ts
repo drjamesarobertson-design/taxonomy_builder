@@ -116,6 +116,13 @@ Deno.serve(async (req) => {
     }
 
     let customerId = subscription.stripe_customer_id as string | null;
+    // James's ask (2026-12-07): clicking a tier's own "Start Free Trial" button must grant one
+    // real, single free trial per account, never a second one -- e.g. someone who had a trial
+    // before, cancelled, and comes back must pay immediately, not get another 30 days free. A
+    // brand-new customer (just created below, never had any subscription) is always eligible; an
+    // existing customer is only eligible if Stripe shows no subscription at all in their history
+    // yet (checked against Stripe itself, the source of truth, not our own `subscriptions` row).
+    let eligibleForTrial = true;
     if (!customerId) {
       const customer = await stripe.customers.create({
         email: user.email,
@@ -142,6 +149,7 @@ Deno.serve(async (req) => {
           400,
         );
       }
+      eligibleForTrial = existing.data.length === 0;
     }
 
     const session = await stripe.checkout.sessions.create({
@@ -162,9 +170,10 @@ Deno.serve(async (req) => {
       // resulting subscription's status to 'trialing' and current_period_end to the trial's end
       // -- the app's own isExpired() (src/subscription.ts) only ever compares current_period_end
       // against now, never the status string, so access is correctly granted through the trial
-      // with no other code change needed.
+      // with no other code change needed. Only included at all when eligibleForTrial -- an
+      // account that's already had one is charged immediately instead (2026-12-07).
       subscription_data: {
-        trial_period_days: 30,
+        ...(eligibleForTrial ? { trial_period_days: 30 } : {}),
         metadata: { supabase_user_id: user.id, plan_key, billing_period: period },
       },
     });

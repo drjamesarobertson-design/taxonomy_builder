@@ -1060,6 +1060,27 @@ export default function App() {
       .catch((err) => console.error('fetchPlanLimits failed:', err));
   }, [authedEmail]);
 
+  // James's ask (2026-12-07): clicking a specific tier's "Start Free Trial" button on the public
+  // pricing page must land that subscriber on EXACTLY that tier's Stripe Checkout, not a generic
+  // free account they'd then have to separately upgrade from inside the app -- the access level
+  // granted must match the button that was actually clicked. The pricing page passes which tier
+  // was clicked as a `?plan=` query param on the app's own URL; it survives the email-
+  // confirmation round trip too, since signUp's own emailRedirectTo now preserves the full query
+  // string (auth.ts). This fires at most once per sign-in, the first time real plan data loads,
+  // and only for an account still on Free/beta -- never for one already on a paid plan (e.g. a
+  // stale bookmarked link, or returning to this tab after the Stripe redirect already happened).
+  const autoCheckoutTriggered = useRef(false);
+  useEffect(() => {
+    if (!planLimits || autoCheckoutTriggered.current) return;
+    const requestedPlan = new URLSearchParams(window.location.search).get('plan');
+    if (!requestedPlan || !(['basic', 'advanced', 'enterprise'] as const).includes(requestedPlan as PaidPlanKey)) return;
+    if (planLimits.planKey !== 'free' && planLimits.planKey !== 'beta') return;
+    autoCheckoutTriggered.current = true;
+    startCheckout(requestedPlan as PaidPlanKey).then(({ error }) => {
+      if (error) setLoadError(`Checkout failed: ${error}`);
+    });
+  }, [planLimits]);
+
   function flashAddedToLibrary() {
     if (libraryAddedFlashTimer.current) clearTimeout(libraryAddedFlashTimer.current);
     setJustAddedToLibrary(true);
