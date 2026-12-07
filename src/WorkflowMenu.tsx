@@ -73,7 +73,7 @@ export default function WorkflowMenu({
   return (
     <section className="workflow-menu">
       <h2>What would you like to do?</h2>
-      <p className="workflow-menu-hint">
+      <p className="workflow-menu-hint-dark">
         <a href={PRICING_URL} target="_blank" rel="noopener noreferrer">
           View Pricing
         </a>

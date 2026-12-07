@@ -768,17 +768,28 @@
   margin: 0 0 0.5rem;
 }
 
+/* James's report (2026-12-07): the fix below for "View Pricing" (dark navy background) had been
+   applied to this same class's four OTHER uses too -- the plain description lines inside the
+   white "Create a New Taxonomy"/"Work on an Existing Taxonomy" cards -- making them nearly
+   illegible there (light blue-grey on white). Split into two classes: this one stays a readable
+   dark grey for its white-card uses, and .workflow-menu-hint-dark (below) carries the light
+   colour for the one navy-background use. */
 .workflow-menu-hint {
   margin: 0 0 1rem;
-  /* James's report: this sits on the same dark navy background as .workflow-menu-books below --
-     the old #555 (dark gray, meant for a light background) made "View Pricing" nearly invisible,
-     so a click in that general area looked "random" when it was actually hitting a link nobody
-     could see. Same light colour .workflow-menu-books p already uses for the same reason. */
+  color: #555;
+  font-size: 0.85rem;
+}
+
+.workflow-menu-hint-dark {
+  margin: 0 0 1rem;
+  /* This sits on the same dark navy background as .workflow-menu-books below -- the old #555
+     (dark gray, meant for a light background) made "View Pricing" nearly invisible. Same light
+     colour .workflow-menu-books p already uses for the same reason. */
   color: #b9c9ef;
   font-size: 0.85rem;
 }
 
-.workflow-menu-hint a {
+.workflow-menu-hint-dark a {
   color: #fff;
   text-decoration: underline;
 }
