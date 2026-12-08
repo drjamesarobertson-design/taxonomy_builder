@@ -76,10 +76,12 @@ function joinIssueList(issues: string[]): string {
 // James's second report: a real file (1800+ rows) had 18 of these, scattered among otherwise
 // perfectly good data — refusing the whole import left no way to even look at the file, let alone
 // fix the 18 rows inside the tool rather than back in whatever produced the export. Returns the
-// full structured list instead of a single blocking error message; App.tsx offers the user a
-// choice of how to resolve every flagged row at once (applyAlignmentResolution below) rather than
-// forcing a re-export before any of it can be seen.
-function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlignmentIssue[] {
+// full structured list instead of a single blocking error message. App.tsx imports every row as-is
+// (flagging each one found here, TaxonomyRow.importIssue), then ImportIssuesPanel lets the user
+// step through and resolve them live in the grid — exported since that panel re-runs this same
+// check against the grid's current rows on every step, rather than relying on a frozen snapshot
+// from import time (a row already fixed since then simply stops appearing here).
+export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlignmentIssue[] {
   if (rows.length === 0 || rows[0].codes.length === 0) return []; // this import shape has no code columns at all
   const issues: CsvAlignmentIssue[] = [];
   rows.forEach((row, i) => {
@@ -127,34 +129,30 @@ function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlignmentIs
 
 export type CsvAlignmentResolution = 'keepDescriptionLevel' | 'keepCodeLevel' | 'asIs';
 
-// Applied once the user has picked a resolution in response to findCodeDescriptionAlignmentIssues'
-// findings (App.tsx's CsvAlignmentIssuesModal) — every flagged row is resolved the same way, since
-// asking for a separate decision per row (there can be dozens) would be its own kind of unusable.
-// A row with zero or multiple populated description columns has no single position to resolve
-// against regardless of which option is chosen, so it's left exactly as parsed either way (still
-// visible in the issue list, just not altered here) — the user fixes those few by hand.
-export function applyAlignmentResolution(parsed: ParsedDiscreteCsv, resolution: CsvAlignmentResolution): ParsedDiscreteCsv {
-  if (resolution === 'asIs' || !parsed.alignmentIssues?.length) {
-    return { ...parsed, alignmentIssues: undefined };
+// ImportIssuesPanel's own per-row (or "apply to all remaining") resolution, run live against the
+// grid's current rows rather than the import-time parse — James's ask, after reviewing the first
+// version (one blanket choice for the whole file, decided up front): offer the same three options,
+// but per row, so a real file's handful of genuinely different cases (one row's code is right,
+// another's description is) don't have to be forced into a single answer. A row with zero or more
+// than one populated description column has no single position to resolve against under any
+// option, so it's returned unchanged either way — ImportIssuesPanel leaves those for a manual fix.
+// Does NOT touch TaxonomyRow.importIssue itself (see its own doc comment in types.ts) — clearing
+// that flag is a separate, deliberate signal that a human has actually looked at this row.
+export function resolveAlignmentIssueRow(row: TaxonomyRow, issue: CsvAlignmentIssue, resolution: CsvAlignmentResolution): TaxonomyRow {
+  if (resolution === 'asIs' || issue.codeLevel === null || issue.descLevels.length !== 1) return row;
+  const [descLevel] = issue.descLevels;
+  if (resolution === 'keepDescriptionLevel') {
+    // The description stays put; that column becomes this row's true level, same as every other
+    // row — the code can't be trusted at that level (it was written for a different one), so it's
+    // blanked for manual recoding, exactly like Promote/Demote already does on any level change
+    // (Section 6.3).
+    return { ...row, codes: row.codes.map(() => '') };
   }
-  const rows = parsed.rows.map((row, i) => {
-    const issue = parsed.alignmentIssues!.find((iss) => iss.rowIndex === i);
-    if (!issue || issue.codeLevel === null || issue.descLevels.length !== 1) return row;
-    const [descLevel] = issue.descLevels;
-    if (resolution === 'keepDescriptionLevel') {
-      // The description stays put; that column becomes this row's true level, same as every
-      // other row — the code can't be trusted at that level (it was written for a different one),
-      // so it's blanked for manual recoding, exactly like Promote/Demote already does on every
-      // level change (Section 6.3).
-      return { ...row, codes: row.codes.map(() => '') };
-    }
-    // keepCodeLevel: the code's own depth is trusted instead; move the description text into the
-    // column matching how deep the code goes.
-    const descriptions = row.descriptions.map(() => '');
-    descriptions[issue.codeLevel!] = row.descriptions[descLevel];
-    return { ...row, descriptions };
-  });
-  return { ...parsed, rows, alignmentIssues: undefined };
+  // keepCodeLevel: the code's own depth is trusted instead; move the description text into the
+  // column matching how deep the code goes.
+  const descriptions = row.descriptions.map(() => '');
+  descriptions[issue.codeLevel] = row.descriptions[descLevel];
+  return { ...row, descriptions };
 }
 
 // A minimal RFC4180-style CSV parser: quoted fields (with embedded commas/newlines/escaped
