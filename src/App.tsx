@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TaxonomyProject, TaxonomyRow, TaxonomySettings, SuffixField, CodeRestriction, WorkflowLevel } from './types';
 import { createEmptyRow, createProject, growRowsToLevels, CODE_RESTRICTIONS } from './types';
@@ -186,6 +186,19 @@ export default function App() {
         Go to My Account to upgrade
       </button>
     );
+  }
+
+  // James's feedback: the plan-limit messages built from several sentences (readOnlyOverLimitReason
+  // / csvImportOverLimitReason) were reading as one dense paragraph -- break each sentence onto its
+  // own line instead.
+  function sentenceLines(text: string): ReactNode {
+    const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/);
+    return sentences.map((sentence, i) => (
+      <Fragment key={i}>
+        {i > 0 && <br />}
+        {sentence}
+      </Fragment>
+    ));
   }
 
   function confirmWithBeep(
@@ -1366,7 +1379,10 @@ export default function App() {
     if (opened.settings.readOnlyDueToPlanLimit) {
       alertWithBeep(
         <>
-          {opened.settings.readOnlyReason ?? 'This sample exceeds your current plan’s limit. Read-only for study purposes.'}{' '}
+          {sentenceLines(
+            opened.settings.readOnlyReason ?? 'This sample exceeds your current plan’s limit. Read-only for study purposes.',
+          )}
+          <br />
           {upgradeLink(() => setAppAlertMessage(null))}
         </>,
       );
@@ -2794,7 +2810,9 @@ export default function App() {
     if (overLimit) {
       alertWithBeep(
         <>
-          {newProject.settings.readOnlyReason!} {upgradeLink(() => setAppAlertMessage(null))}
+          {sentenceLines(newProject.settings.readOnlyReason!)}
+          <br />
+          {upgradeLink(() => setAppAlertMessage(null))}
         </>,
       );
     } else {
