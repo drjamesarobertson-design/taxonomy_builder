@@ -20,6 +20,19 @@
 // Also needs the Customer Portal itself turned on in Stripe (Settings -> Billing -> Customer
 // portal) -- this call fails with a clear Stripe error until that's configured there at least
 // once; it's a one-time dashboard setup step, not something this function can do for you.
+//
+// James's report (2026-12-08): with the portal turned on, its Dashboard page gave him no way to
+// find or edit the "customers can switch plans" setting (no edit control next to the "Default"
+// configuration, just Create/Rename) -- apparently moved or hidden in the current Dashboard UI.
+// Rather than keep hunting for a click-path that may not be there, ensureSubscriptionSwitching
+// below sets it directly through the Stripe API every time someone opens the portal: it looks up
+// which paid plans actually have a Stripe Price configured (subscription_plans table, same source
+// create-checkout-session reads), resolves each Price's Product, and updates the account's default
+// portal configuration so a subscriber can switch to any of them from the portal. Self-healing by
+// design -- if James later adds a new tier's Price ID, or Stripe resets the configuration, the next
+// person to open the portal fixes it again with no further dashboard hunting needed. Failures here
+// are logged and swallowed, never block opening the portal -- cancelling and updating the card on
+// file still matter even if the switch-plans list couldn't be refreshed this time.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Stripe from 'npm:stripe@17.5.0';
@@ -27,6 +40,43 @@ import Stripe from 'npm:stripe@17.5.0';
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, {
   httpClient: Stripe.createFetchHttpClient(),
 });
+
+const PAID_PLAN_KEYS = ['basic', 'advanced', 'enterprise'];
+
+async function ensureSubscriptionSwitchingEnabled(
+  adminClient: ReturnType<typeof createClient>,
+): Promise<void> {
+  const { data: plans, error } = await adminClient
+    .from('subscription_plans')
+    .select('plan_key, stripe_price_id_monthly')
+    .in('plan_key', PAID_PLAN_KEYS);
+  if (error || !plans) return;
+
+  const priceIds = plans.map((p) => p.stripe_price_id_monthly as string | null).filter((id): id is string => !!id);
+  if (priceIds.length === 0) return;
+
+  const products: { product: string; prices: string[] }[] = [];
+  for (const priceId of priceIds) {
+    const price = await stripe.prices.retrieve(priceId);
+    const productId = typeof price.product === 'string' ? price.product : price.product.id;
+    products.push({ product: productId, prices: [priceId] });
+  }
+
+  const configs = await stripe.billingPortal.configurations.list({ limit: 100 });
+  const defaultConfig = configs.data.find((c) => c.is_default) ?? configs.data[0];
+  if (!defaultConfig) return;
+
+  await stripe.billingPortal.configurations.update(defaultConfig.id, {
+    features: {
+      subscription_update: {
+        enabled: true,
+        default_allowed_updates: ['price'],
+        proration_behavior: 'create_prorations',
+        products,
+      },
+    },
+  });
+}
 
 const APP_URL = 'https://drjamesarobertson-design.github.io/taxonomy_builder/';
 
@@ -80,6 +130,12 @@ Deno.serve(async (req) => {
         { error: 'No billing account yet -- upgrade to a paid plan first, then Manage Subscription will work.' },
         400,
       );
+    }
+
+    try {
+      await ensureSubscriptionSwitchingEnabled(adminClient);
+    } catch (ensureErr) {
+      console.error('ensureSubscriptionSwitchingEnabled error:', ensureErr);
     }
 
     const portalSession = await stripe.billingPortal.sessions.create({
