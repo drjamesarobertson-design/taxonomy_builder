@@ -1272,7 +1272,12 @@ export default function Grid({
       }
     }
 
-    onChange(updated, `code:${level}:${rowId}`);
+    // CSV import (James's ask): a manual edit to this row's own code is the "a human has actually
+    // looked at this" signal that clears its importIssue flag -- deliberately only the row being
+    // typed into, not any sibling this edit's own cascade/clear-right logic above also touched
+    // (they didn't get a deliberate look from the user, just a side effect of this one).
+    const withFlagCleared = updated.map((row) => (row.id === rowId && row.importIssue ? { ...row, importIssue: false } : row));
+    onChange(withFlagCleared, `code:${level}:${rowId}`);
   }
 
   function updateDescription(rowId: string, level: number, rawValue: string) {
@@ -1373,7 +1378,10 @@ export default function Grid({
       descItemCountPendingRef.current.add(`${rowId}:${level}`);
     }
 
-    onChange(updated, `desc:${level}:${rowId}`);
+    // Same importIssue-clearing rule as updateCode above, for a manual edit to this row's own
+    // description.
+    const withFlagCleared = updated.map((row) => (row.id === rowId && row.importIssue ? { ...row, importIssue: false } : row));
+    onChange(withFlagCleared, `desc:${level}:${rowId}`);
   }
 
   // Lock Taxonomy: several bulk operations can alter a protected row just as directly as
@@ -3542,6 +3550,7 @@ export default function Grid({
               moveMode?.rowIds.has(row.id) ? 'row-moving' : copyMode?.rowIds.has(row.id) ? 'row-copying' : null,
               isFilteredOut ? 'row-collapsed' : null,
               row.protected ? 'row-protected' : null,
+              row.importIssue ? 'row-import-issue' : null,
             ]
               .filter(Boolean)
               .join(' ');

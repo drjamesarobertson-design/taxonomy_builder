@@ -52,13 +52,13 @@ import SimpleTaxonomySetup from './SimpleTaxonomySetup';
 import FlatListSetup from './FlatListSetup';
 import GuidanceBanner from './GuidanceBanner';
 import SettingsModal from './SettingsModal';
-import { parseDiscreteCsv, parseCompositeCodeCsv, parseMultiColumnDescriptionCsv, parseFlatCodeDescriptionCsv, buildSeparatedCsv, readFileAsText, applyAlignmentResolution } from './csvImport';
+import { parseDiscreteCsv, parseCompositeCodeCsv, parseMultiColumnDescriptionCsv, parseFlatCodeDescriptionCsv, buildSeparatedCsv, readFileAsText, findCodeDescriptionAlignmentIssues, resolveAlignmentIssueRow } from './csvImport';
 import type { ParsedCompositeCsv, CsvAlignmentResolution } from './csvImport';
 import SeparateCodeElementsSetup from './SeparateCodeElementsSetup';
 import type { ParsedDiscreteCsv } from './csvImport';
 import CsvImportConfirm from './CsvImportConfirm';
 import type { CsvImportFields } from './CsvImportConfirm';
-import CsvAlignmentIssuesModal from './CsvAlignmentIssuesModal';
+import ImportIssuesPanel from './ImportIssuesPanel';
 import type { SettingsFields } from './SettingsModal';
 import Grid from './Grid';
 import Logo from './Logo';
@@ -399,18 +399,6 @@ export default function App() {
      * properCaseOnly). */
     column1CodeLength?: number;
   } | null>(null);
-  // James's report: a file whose code/description columns don't line up at the same level on a
-  // handful of rows used to refuse the whole import outright, with every issue squashed onto one
-  // hard-to-read line. Caught before pendingCsvImport is ever set (CsvAlignmentIssuesModal, below)
-  // so the user can step through what's wrong and choose how to resolve every flagged row at once
-  // -- same extra fields as pendingCsvImport above, since this holds exactly what would otherwise
-  // have gone straight there, until a resolution is chosen (handleAlignmentResolve).
-  const [pendingAlignmentIssues, setPendingAlignmentIssues] = useState<{
-    parsed: ParsedDiscreteCsv;
-    defaultTitle: string;
-    hideCodeColumns?: boolean;
-    column1CodeLength?: number;
-  } | null>(null);
   // James's ask: "Separate Out Code Elements" — a variant CSV import for files carrying one
   // composite/concatenated code per row instead of this app's own one-char-per-column layout.
   // Its own file picker and its own delimiter-setup step (SeparateCodeElementsSetup.tsx) feed
@@ -711,6 +699,13 @@ export default function App() {
   // there's no cell for the current state (checking/clean/auto-fixable). Set only by
   // jumpToAuditIssue below.
   const [auditAnchor, setAuditAnchor] = useState<{ top: number; left: number } | null>(null);
+  // CSV import (James's ask): the row ImportIssuesPanel is currently showing -- null while the
+  // panel is closed (it can always be reopened from the toolbar/Alt+Up/Down as long as any row
+  // still has importIssue set). Tracking just the row id, not a frozen issue snapshot, means every
+  // render re-derives the current issue (if any) straight from `project`, so a row fixed since the
+  // panel last opened simply stops showing resolution controls, with nothing to keep in sync.
+  const [importReviewRowId, setImportReviewRowId] = useState<string | null>(null);
+  const [importReviewAnchor, setImportReviewAnchor] = useState<{ top: number; left: number } | null>(null);
   // The one DOM id currently wearing the audit-target-cell highlight, so the NEXT jump (or
   // Exit) can clean up the PREVIOUS one before applying a new one — a plain ref rather than
   // state, since it's a direct DOM side effect, not something that drives a render.
@@ -1764,6 +1759,106 @@ export default function App() {
     });
   }
 
+  // CSV import (James's ask): scrolls to and anchors ImportIssuesPanel near a flagged row's first
+  // code cell -- a stable target regardless of which column actually holds the problem, unlike
+  // jumpToAuditIssue above (which always has one specific cell in mind). No focus/outline on the
+  // cell itself: the row's own pink background (Grid.tsx's .row-import-issue) is the highlight
+  // here, so nothing needs to be added or cleaned up on the cell the way audit-target-cell is.
+  function jumpToImportIssueRow(rowId: string | null) {
+    if (!rowId) {
+      setImportReviewAnchor(null);
+      return;
+    }
+    requestAnimationFrame(() => {
+      const input = document.getElementById(codeInputId(0, rowId)) as HTMLInputElement | null;
+      if (!input) return;
+      input.scrollIntoView({ block: 'center' });
+      nudgeBelowStickyObstructions(input);
+      const rect = input.getBoundingClientRect();
+      const panelWidth = 360;
+      const panelMaxHeight = 260;
+      setImportReviewAnchor({
+        top: Math.max(8, Math.min(rect.top - 10, window.innerHeight - panelMaxHeight)),
+        left: Math.min(Math.max(8, rect.right + 16), window.innerWidth - panelWidth),
+      });
+    });
+  }
+
+  // The current ordered list of still-flagged rows, and the live (re-detected) alignment issue
+  // for whichever one importReviewRowId points at, if it's still genuinely misaligned -- derived
+  // fresh from `project` on every render rather than kept in state, so a row fixed since the panel
+  // last opened (by editing it directly, Grid.tsx clearing its flag) simply drops out of both.
+  const importFlaggedRows = project?.rows.filter((r) => r.importIssue) ?? [];
+  const importLiveIssues = project ? findCodeDescriptionAlignmentIssues(project.rows) : [];
+  const importCurrentIssue = importReviewRowId
+    ? importLiveIssues.find((iss) => project?.rows[iss.rowIndex]?.id === importReviewRowId)
+    : undefined;
+
+  function closeImportIssuesPanel() {
+    setImportReviewRowId(null);
+    setImportReviewAnchor(null);
+  }
+
+  function stepImportIssueRow(direction: 1 | -1) {
+    if (importFlaggedRows.length === 0) return;
+    const currentIdx = importFlaggedRows.findIndex((r) => r.id === importReviewRowId);
+    const nextIdx = currentIdx === -1 ? 0 : (currentIdx + direction + importFlaggedRows.length) % importFlaggedRows.length;
+    const next = importFlaggedRows[nextIdx];
+    setImportReviewRowId(next.id);
+    jumpToImportIssueRow(next.id);
+  }
+
+  // ImportIssuesPanel's own resolution buttons -- applyToAll mirrors the same choice across every
+  // row still genuinely misaligned (skipping ones with no single position to resolve against,
+  // same as resolveAlignmentIssueRow itself does per row); either way the flag stays (see
+  // TaxonomyRow.importIssue's own doc comment) and the walkthrough moves on to whatever's next.
+  function handleImportIssueResolve(resolution: CsvAlignmentResolution, applyToAll: boolean) {
+    if (!project) return;
+    const issuesToApply = applyToAll ? importLiveIssues : importCurrentIssue ? [importCurrentIssue] : [];
+    if (issuesToApply.length === 0) return;
+    const issueByRowId = new Map(issuesToApply.map((iss) => [project.rows[iss.rowIndex]?.id, iss]));
+    const updatedRows = project.rows.map((row) => {
+      const issue = issueByRowId.get(row.id);
+      return issue ? resolveAlignmentIssueRow(row, issue, resolution) : row;
+    });
+    setProject({ ...project, rows: updatedRows });
+    setDirty(true);
+    if (applyToAll) {
+      closeImportIssuesPanel();
+    } else {
+      stepImportIssueRow(1);
+    }
+  }
+
+  function handleImportIssueClearFlag() {
+    if (!project || !importReviewRowId) return;
+    const rowId = importReviewRowId;
+    setProject({ ...project, rows: project.rows.map((r) => (r.id === rowId ? { ...r, importIssue: false } : r)) });
+    setDirty(true);
+    stepImportIssueRow(1);
+  }
+
+  // James's ask: a way to jump row to row without the panel open, given a file can have flagged
+  // rows thousands of rows apart. Alt+Up/Down rather than Ctrl+Up/Down, which Grid.tsx's own
+  // per-cell handler already uses (Excel-style "next non-blank cell in this column"); re-subscribes
+  // on every `project` OR `importReviewRowId` change so the closed-over stepImportIssueRow/
+  // importFlaggedRows are never stale -- James's report (caught in testing): with `project` alone,
+  // closing the panel (which only changes importReviewRowId, not project) left the listener's
+  // closure still holding the row it had been showing when the effect was last created, so the
+  // very next jump moved from THAT stale position instead of from "panel closed" / wherever the
+  // user actually last was.
+  useEffect(() => {
+    function handleImportIssueShortcut(e: KeyboardEvent) {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (importFlaggedRows.length === 0) return;
+      e.preventDefault();
+      stepImportIssueRow(e.key === 'ArrowDown' ? 1 : -1);
+    }
+    document.addEventListener('keydown', handleImportIssueShortcut);
+    return () => document.removeEventListener('keydown', handleImportIssueShortcut);
+  }, [project, importReviewRowId]);
+
   /** Starts (or restarts) an audit run. The issue list is computed synchronously right here —
    * fast enough that no genuine async gap exists — with only the "Conducting Taxonomy Health
    * Check…" -> next-status transition deliberately delayed (James approved this wording; a
@@ -2549,25 +2644,10 @@ export default function App() {
       }
       setLoadError(null);
       const defaultTitle = file.name.replace(/\.csv$/i, '');
-      if (parsed.alignmentIssues?.length) {
-        setPendingAlignmentIssues({ parsed, defaultTitle });
-      } else {
-        setPendingCsvImport({ parsed, defaultTitle });
-      }
+      setPendingCsvImport({ parsed, defaultTitle });
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Could not read this file.');
     }
-  }
-
-  // CsvAlignmentIssuesModal's own choice of how to bring in every flagged row at once (James's
-  // ask, after reporting the old hard-block-and-dump-every-issue-in-one-paragraph behaviour).
-  // Resolved rows flow straight into the same pendingCsvImport/CsvImportConfirm step every other
-  // CSV import already goes through.
-  function handleAlignmentResolve(resolution: CsvAlignmentResolution) {
-    if (!pendingAlignmentIssues) return;
-    const { parsed, ...rest } = pendingAlignmentIssues;
-    setPendingAlignmentIssues(null);
-    setPendingCsvImport({ parsed: applyAlignmentResolution(parsed, resolution), ...rest });
   }
 
   function handleCsvImportConfirm(fields: CsvImportFields) {
@@ -2594,6 +2674,17 @@ export default function App() {
     newProject.rows = fields.dropCodes
       ? parsed.rows.map((row) => ({ ...row, codes: row.codes.map(() => '') }))
       : parsed.rows;
+
+    // James's report: a file whose code/description columns don't line up at the same level on
+    // some rows used to refuse the whole import outright. Every such row is flagged instead (never
+    // dropped), by its own stable row id rather than its index -- dropCodes above maps rows in
+    // place without reordering, so parsed.alignmentIssues' rowIndex values still line up with
+    // newProject.rows at this point, but the flag itself needs to survive any later Sort/Promote/
+    // Demote, which only a per-row flag (not a remembered index) can do.
+    const flaggedRowIds = new Set((parsed.alignmentIssues ?? []).map((issue) => parsed.rows[issue.rowIndex]?.id));
+    if (flaggedRowIds.size > 0) {
+      newProject.rows = newProject.rows.map((row) => (flaggedRowIds.has(row.id) ? { ...row, importIssue: true } : row));
+    }
 
     // James's report: a file whose shape is otherwise perfectly valid but exceeds the current
     // plan's column/row cap used to be hard-blocked right after picking the file, with no way to
@@ -2623,6 +2714,16 @@ export default function App() {
     setProjectGeneration((g) => g + 1);
     if (overLimit) {
       alertWithBeep(newProject.settings.readOnlyReason!);
+    } else {
+      // Opens straight onto ImportIssuesPanel (rather than via openImportIssuesPanel, which reads
+      // last render's `project` -- still the old one here, before this setProject takes effect)
+      // whenever this import actually flagged something; skipped under overLimit since every row
+      // is read-only there anyway, nothing for the panel's resolution buttons to do.
+      const firstFlagged = newProject.rows.find((r) => r.importIssue);
+      if (firstFlagged) {
+        setImportReviewRowId(firstFlagged.id);
+        jumpToImportIssueRow(firstFlagged.id);
+      }
     }
   }
 
@@ -2736,11 +2837,7 @@ export default function App() {
       setLoadError(null);
       const defaultTitle = file.name.replace(/\.csv$/i, '');
       const column1CodeLength = Math.max(1, ...parsed.rows.map((row) => (row.codes[0] ?? '').length));
-      if (parsed.alignmentIssues?.length) {
-        setPendingAlignmentIssues({ parsed, defaultTitle, column1CodeLength });
-      } else {
-        setPendingCsvImport({ parsed, defaultTitle, column1CodeLength });
-      }
+      setPendingCsvImport({ parsed, defaultTitle, column1CodeLength });
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Could not read this file.');
     }
@@ -4092,15 +4189,6 @@ export default function App() {
         </div>
       )}
 
-      {pendingAlignmentIssues && (
-        <CsvAlignmentIssuesModal
-          issues={pendingAlignmentIssues.parsed.alignmentIssues ?? []}
-          onResolve={handleAlignmentResolve}
-          onCancel={() => setPendingAlignmentIssues(null)}
-          helpText={helpText}
-        />
-      )}
-
       {pendingCsvImport && (
         <CsvImportConfirm
           parsed={pendingCsvImport.parsed}
@@ -4663,6 +4751,19 @@ export default function App() {
             setExportChoice({ format: 'csv' });
           }}
           helpText={helpText}
+        />
+      )}
+
+      {importReviewRowId && importFlaggedRows.some((r) => r.id === importReviewRowId) && (
+        <ImportIssuesPanel
+          remaining={importFlaggedRows.length}
+          issue={importCurrentIssue ?? null}
+          anchor={importReviewAnchor}
+          onResolve={handleImportIssueResolve}
+          onPrevious={() => stepImportIssueRow(-1)}
+          onSkip={() => stepImportIssueRow(1)}
+          onClearFlag={handleImportIssueClearFlag}
+          onClose={closeImportIssuesPanel}
         />
       )}
 

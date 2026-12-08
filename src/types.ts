@@ -211,6 +211,15 @@ export interface TaxonomyRow {
   /** Section 6.9: an optional free-text note on this entry, added/edited via right-click.
    * Absent or '' means no note — an on-row indicator only shows when this is non-empty. */
   note?: string;
+  /** CSV import (James's report): set true on a row whose code and description didn't line up
+   * at the same level when imported — a persistent "worth a look" marker (pink row highlight,
+   * Alt+Up/Down jump, ImportIssuesPanel), independent of whether that row has actually been
+   * mechanically resolved since. Stays true across save/reload — a large real-world file's worth
+   * of these can take several sessions to work through — and is cleared only by the user actually
+   * editing that row's own code or description (Grid.tsx), or explicitly from the panel; applying
+   * a resolution (ImportIssuesPanel) deliberately does NOT clear it on its own, since e.g. "blank
+   * the code for manual recoding" still leaves a human job undone on that row. */
+  importIssue?: boolean;
 }
 
 export interface TaxonomyProject {

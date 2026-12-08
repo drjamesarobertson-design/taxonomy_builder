@@ -2583,106 +2583,41 @@ body.app-dark-theme .taxonomy-meta .purpose {
   padding: 0 0.25rem;
 }
 
-/* CsvAlignmentIssuesModal (James's report): the old single-paragraph error message squashed
-   every misaligned row onto one line -- "good but not easy to digest" on a file with 18 of them.
-   Wider than the plain .settings-modal default to give the issue list and three resolution
-   buttons real room. */
-.csv-alignment-modal {
-  max-width: 34rem;
+/* CSV import (James's ask): a persistent "worth a look" marker on a row whose code and
+   description didn't line up at the same level when imported -- survives save/reload (unlike
+   .row-copying above, which is purely a live drag-state indicator) until the user edits that
+   row directly or clears it from ImportIssuesPanel. Same inset-box-shadow-over-9999px technique
+   as .row-copying, so it layers over each cell's own inline level colour (Section 4.2) rather
+   than replacing it outright. */
+.row-import-issue td {
+  box-shadow: inset 0 0 0 9999px rgba(219, 39, 119, 0.14);
 }
 
-.csv-alignment-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  margin: 0 0 0.5rem;
+/* ImportIssuesPanel -- reuses .audit-panel's own floating/draggable shell (AuditPanel.tsx), since
+   this is the same "step through flagged rows, anchored near each one" pattern James asked to see
+   applied here first and then carried back into Taxonomy Audit. Wider than the 22rem default --
+   its three resolution button labels are each a full sentence. */
+.import-issues-panel {
+  width: 26rem;
 }
 
-.csv-alignment-counter {
-  font-size: 0.85rem;
-  color: #666;
-  min-width: 7rem;
-  text-align: center;
-}
-
-.csv-alignment-current {
-  background: #fff8e1;
-  border: 1px solid #f0c929;
-  border-radius: 4px;
-  padding: 0.6rem 0.75rem;
-  font-size: 0.9rem;
-  text-align: left;
-}
-
-.csv-alignment-list {
-  list-style: none;
-  margin: 0 0 1rem;
-  padding: 0;
-  max-height: 10rem;
-  overflow-y: auto;
-  border: 1px solid #e5e7eb;
-  border-radius: 4px;
-}
-
-.csv-alignment-list li {
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.csv-alignment-list li:last-child {
-  border-bottom: none;
-}
-
-.csv-alignment-list button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 0.4rem 0.6rem;
-  font-size: 0.82rem;
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.csv-alignment-list button:hover {
-  background: #f3f4f6;
-}
-
-.csv-alignment-list-active {
-  background: #eef2ff !important;
-  font-weight: 600;
-}
-
-.csv-alignment-choose {
-  font-size: 0.85rem;
-  font-weight: 600;
-  margin: 0 0 0.5rem;
-}
-
-.csv-alignment-options {
+.import-issues-options {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  margin: 0 0 1rem;
+  margin: 0.5rem 0;
 }
 
-.csv-alignment-options button {
+.import-issues-options button {
   text-align: left;
 }
 
-/* Overrides the generic "last button in the dialog is the bold blue Enter-default" rule above --
-   here that's Cancel Import, sitting alone in its own .confirm-dialog-actions beneath three
-   resolution options with no single obvious default among them. Making any one of those three
-   look like "the" answer, or Enter-triggerable without reading the step-through list first, risks
-   silently altering real taxonomy data on a mis-hit Enter -- Cancel is the one safe default here. */
-.csv-alignment-modal .confirm-dialog-actions button:last-of-type {
-  background: #fff;
-  color: #1a1a1a;
-  border-color: #ccc;
+.import-issues-apply-all {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: #444;
+  margin: 0 0 0.75rem;
   font-weight: 400;
-}
-
-.csv-alignment-modal .confirm-dialog-actions button:last-of-type:hover {
-  background: #f3f4f6;
-  border-color: #ccc;
 }
