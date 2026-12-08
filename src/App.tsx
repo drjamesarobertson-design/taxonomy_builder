@@ -2506,24 +2506,6 @@ export default function App() {
     return rows.some((row) => row.codes.some((c) => c.trim()) || row.descriptions.some((d) => d.trim()));
   }
 
-  // Stage D3: csvImport.ts's own shape-detection heuristics deliberately still check against the
-  // app's absolute MAX_LEVELS, not this -- lowering the ceiling they accept risks mis-detecting a
-  // file's shape entirely (several format tests run in sequence; a format that's otherwise valid
-  // but merely exceeds a subscriber's own plan limit should get a clear, specific message here,
-  // not accidentally be misread as a totally different, invalid shape upstream). Checked once a
-  // parse has already succeeded, before the result is ever offered for confirmation.
-  function columnCapExceededMessage(numLevels: number): string | null {
-    const max = effectiveMaxLevels(planLimits);
-    if (numLevels <= max) return null;
-    return `This file has ${numLevels} levels -- more than your current plan allows (${max}). Upgrade for more, or reduce the file's column count and re-import.`;
-  }
-
-  function rowCapExceededMessage(numRows: number): string | null {
-    const max = effectiveMaxRows(planLimits);
-    if (max == null || numRows <= max) return null;
-    return `This file has ${numRows} rows -- more than your current plan allows (${max}). Upgrade for more, or reduce the file's row count and re-import.`;
-  }
-
   function handleImportCsvClick() {
     // Lock Taxonomy: CSV Import replaces the whole table wholesale — it doesn't go through
     // Grid.tsx's per-cell protected-row guards at all, so it's the one path that could
@@ -2550,11 +2532,6 @@ export default function App() {
       const parsed = parseDiscreteCsv(text);
       if ('error' in parsed) {
         setLoadError(parsed.error);
-        return;
-      }
-      const capError = columnCapExceededMessage(parsed.numLevels) ?? rowCapExceededMessage(parsed.rows.length);
-      if (capError) {
-        setLoadError(capError);
         return;
       }
       setLoadError(null);
@@ -2589,6 +2566,23 @@ export default function App() {
     newProject.rows = fields.dropCodes
       ? parsed.rows.map((row) => ({ ...row, codes: row.codes.map(() => '') }))
       : parsed.rows;
+
+    // James's report: a file whose shape is otherwise perfectly valid but exceeds the current
+    // plan's column/row cap used to be hard-blocked right after picking the file, with no way to
+    // even look at it -- and the block landed silently enough (after the user had already clicked
+    // through the overwrite-existing-content confirm) that it looked like nothing had happened at
+    // all. Imported read-only instead, exactly like an oversized Library sample
+    // (applyReadOnlyOverLimit above): every row protected, same settings fields, same explicit
+    // pop-up explaining why.
+    const maxLevels = effectiveMaxLevels(planLimits);
+    const maxRows = effectiveMaxRows(planLimits);
+    const overLimit = newProject.settings.numLevels > maxLevels || (maxRows != null && newProject.rows.length > maxRows);
+    if (overLimit) {
+      newProject.settings.readOnlyDueToPlanLimit = true;
+      newProject.settings.readOnlyReason = readOnlyOverLimitReason(newProject, maxLevels, maxRows);
+      newProject.rows = newProject.rows.map((row) => (row.protected ? row : { ...row, protected: true }));
+    }
+
     setProject(newProject);
     setDirty(true);
     setAutoFocusFirstRow(false);
@@ -2599,6 +2593,9 @@ export default function App() {
     setCurrentLibraryEntryId(null);
     setPendingCsvImport(null);
     setProjectGeneration((g) => g + 1);
+    if (overLimit) {
+      alertWithBeep(newProject.settings.readOnlyReason!);
+    }
   }
 
   function handleSeparateCodeCsvClick() {
@@ -2626,11 +2623,6 @@ export default function App() {
       const parsed = parseCompositeCodeCsv(text);
       if ('error' in parsed) {
         setLoadError(parsed.error);
-        return;
-      }
-      const capError = columnCapExceededMessage(parsed.numLevels) ?? rowCapExceededMessage(parsed.rows.length);
-      if (capError) {
-        setLoadError(capError);
         return;
       }
       setLoadError(null);
@@ -2679,11 +2671,6 @@ export default function App() {
         setLoadError(parsed.error);
         return;
       }
-      const capError = columnCapExceededMessage(parsed.numLevels) ?? rowCapExceededMessage(parsed.rows.length);
-      if (capError) {
-        setLoadError(capError);
-        return;
-      }
       setLoadError(null);
       const defaultTitle = file.name.replace(/\.csv$/i, '');
       setPendingCsvImport({ parsed, defaultTitle, hideCodeColumns: true });
@@ -2716,11 +2703,6 @@ export default function App() {
       const parsed = parseFlatCodeDescriptionCsv(text);
       if ('error' in parsed) {
         setLoadError(parsed.error);
-        return;
-      }
-      const capError = rowCapExceededMessage(parsed.rows.length);
-      if (capError) {
-        setLoadError(capError);
         return;
       }
       setLoadError(null);
