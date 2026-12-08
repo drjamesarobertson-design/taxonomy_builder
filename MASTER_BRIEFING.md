@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.27*
+*Version: v 1.28*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -8,7 +8,98 @@ he shares this with) rather than as an engineering log — for the detailed,
 round-by-round build history, see `PROGRESS.md`; for the original functional
 specification, see `CLAUDE.md`.*
 
-*Last updated: 2026-12-07 — **Stage F is now complete.** The real
+*Last updated: 2026-12-07 (later the same day) — **The real Taxonomy
+Builder landing page is live**, alongside the pricing page, at a URL on
+`the-erp-doctor.com` (slug `taxonomy-builder-landing`) — a second
+standalone, self-contained WordPress "Custom HTML" block page, same
+pattern as the pricing page, built from the 7-panel-plus-feature-list
+content James and Claude worked through together earlier in the day
+(real screenshots of the actual app, real reused diagrams from James's
+own published books, two real case-study quotes with attribution,
+James's own tracked-change edits applied round by round). Images are
+referenced from the WordPress Media Library (James uploaded 9 files)
+rather than embedded as base64, since the embedded version was too
+large (~2.2MB) to paste as text the way James needs to work with
+HTML — this keeps the pattern consistent with the pricing page (small,
+plain-text, paste-and-save).
+
+**Also not yet reflected anywhere in this file until now** — five PRs
+shipped earlier the same day, between the v1.27 entry below and the
+landing-page work above: **PR #330**, mobile-number input now strips
+every non-digit character except a leading `+` live on every keystroke
+(`sanitizeMobileNumber()`), after James hit a literal "/" typo that the
+old regex rejected with a cryptic error; **PR #331**, an expired
+email-confirmation link (`#error=access_denied&error_code=otp_expired`)
+is now detected and offered a "Resend confirmation email" button,
+instead of leaving the user stuck on a bare "Email not confirmed"
+error; **PR #332**, the most substantial of the five — James caught,
+through his own live testing, that every pricing-page button granted
+a plain Free account regardless of which tier's "Start Free Trial" was
+clicked, and that a returning paid customer could trigger a second
+30-day trial. Both are fixed: the pricing buttons now pass
+`?plan=basic/advanced/enterprise` through signup, through the
+email-confirmation round trip, and into an auto-checkout effect that
+fires once per sign-in for that exact plan; and `create-checkout-session`
+now checks Stripe's full subscription history and only grants
+`trial_period_days: 30` to a customer who has never had one before —
+this same PR also expanded the renewal-reminder cadence from 5 stages
+to 9 (30d/7d/3d/1d/expired/+1d/+2d/+7d/+30d followups), per James's
+direct instruction; **PR #333** and **#334**, the landing-menu
+description text (illegible on white cards after an earlier fix meant
+only for one dark-background link) was split into two separate CSS
+classes for the two contexts, then darkened further to pure black at
+James's follow-up request. All five are live and confirmed.
+
+**One correction to the record**: the "21-day money-back guarantee"
+that v1.27 (below) describes as live on the pricing page has been
+**removed from both pages, with James's explicit confirmation** ("21
+day money back can stay removed – the page is correct without it").
+It turned out to be more complicated than a simple fabrication-vs-fact
+question: Claude first caught and stripped it from a landing-page
+content draft believing it had invented the figure without basis, then
+later found it was in fact recorded in this very file (§4) as a genuine
+decision from 2026-11-24 — so flagged the discrepancy back to James
+directly rather than silently guessing either way. James's answer: it
+can stay removed. §4's pricing table below is corrected to match. No
+Stripe mechanism was ever built for it either way (it was always going
+to be a manual, personally-issued refund, same as the "When available"
+GL Analyser/Builder rows are marketing commitments rather than coded
+features) — so removing it is a wording-only change, nothing to touch
+in Stripe or the app.
+
+**Two WordPress/theme findings worth recording**, both discovered live
+by James, since they'll recur on any future page built this same way:
+- Pasting raw HTML into a plain **Paragraph** block (rather than
+  deliberately adding a **Custom HTML** block) makes WordPress escape
+  the tags and display them as literal text instead of running them —
+  easy to do by accident, since both look like "just paste code here"
+  at a glance.
+- The site's theme (**Financicity**) adds its own per-page "Page
+  Options" meta box (Layout tab: Enable Header Area / Enable Page
+  Title) below the normal editor, separate from both Elementor (present
+  but unused for this page's banner) and the Customizer's site-wide
+  "Page Title Style" settings. Turning off "Enable Page Title" alone
+  broke the nav bar's positioning (it's pinned/overlaid on the banner
+  area and has nothing to float over once the banner collapses) — James
+  reverted this rather than chase it further, a reasonable call given
+  the lateness of the hour and the lack of any theme documentation to
+  hand. A same-page auto-scroll-past-the-banner script was also tried
+  (twice, including a fixed-nav-aware version informed by a passing
+  Chrome/Edge discrepancy) and ultimately abandoned the same way — not
+  because it was unworkable in principle (a scripted test against a
+  simulated fixed nav bar did work correctly), but because tuning it
+  against the *real* site from a chat-only workflow, late at night,
+  wasn't worth the risk of a further live break. **Both pages currently
+  carry no further banner/title customisation beyond what's described
+  here** — the pricing page's own heading was removed and its top
+  padding set to zero at James's direct instruction, and the landing
+  page's top heading was changed from a large centred title to a small
+  left-aligned bold-italic line, both edited directly by James following
+  exact find/replace instructions rather than a regenerated file, now
+  that he's comfortable making small HTML edits himself in the "Edit
+  HTML" view.
+
+*Last updated (previous entry): 2026-12-07 — **Stage F is now complete.** The real
 Taxonomy Builder pricing page is live at
 `https://the-erp-doctor.com/taxonomy-builder-pricing/` — a standalone,
 self-contained WordPress "Custom HTML" block page (no plugin, no
@@ -556,7 +647,27 @@ the pre-signup Login screen) now points straight at the real page;
 `PricingPage.tsx` (the old in-app overlay) is deleted outright, along
 with its dead CSS. **Every item on the agreed Stage A-G delivery plan
 is now built and live except Stage G itself (go-live) -- entirely
-James's own call on timing, not blocked on any engineering.**
+James's own call on timing, not blocked on any engineering.** v 1.28
+(2026-12-07, later the same day) -- records five PRs shipped earlier
+in the day but never written up (#330 mobile-number sanitisation,
+#331 expired-confirmation-link resend, #332 tier-specific auto-checkout
++ no-second-trial-for-returners + 9-stage reminder cadence, #333/#334
+landing-menu text legibility); the real landing page built and
+published live alongside the pricing page, same self-contained
+WordPress "Custom HTML" pattern, images served from the Media Library
+rather than embedded; and a correction -- the 21-day money-back
+guarantee §4 recorded as agreed 2026-11-24 has been dropped, confirmed
+directly by James, after Claude first mistook it for its own
+fabrication, caught the discrepancy against this file, and asked rather
+than guessing either way. Two theme-specific WordPress findings
+recorded for next time (raw HTML pasted into a Paragraph block renders
+as literal escaped text, not markup; this site's "Financicity" theme's
+per-page title toggle is entangled with its nav bar's positioning) --
+an attempt to auto-scroll past the page-title banner and a per-page
+toggle to hide it were both tried and reverted live after real, if
+minor, breakage, James opting to stop experimenting rather than keep
+pushing late at night -- a reasonable, low-cost call given neither page
+is live/promoted yet.
 **Increment this by one every time this file is next updated and/or
 shared with him (whichever comes first), and add a line here whenever its
 content actually changed** — see
@@ -1383,10 +1494,14 @@ amounts, we can increase later once we are getting customers":
 | Import from GL Analyser / Export to GL Builder | No | No | "When available" | "When available" |
 | Comprehensive help, full sample library, CSV import/export | Yes | Yes | Yes | Yes |
 
-Every tier gets a 21-day money-back guarantee. "When available" against the
-GL Analyser/GL Builder rows is deliberate — both are separate, not-yet-built
-products (§5); these are forward-looking marketing commitments, not
-something to try to enforce in code before they exist.
+**No money-back guarantee is offered** — the 21-day guarantee originally
+agreed 2026-11-24 was reconsidered and dropped 2026-12-07 while building
+the real pricing/landing pages (James: "21 day money back can stay
+removed – the page is correct without it"); neither page mentions it any
+longer. "When available" against the GL Analyser/GL Builder rows is
+deliberate — both are separate, not-yet-built products (§5); these are
+forward-looking marketing commitments, not something to try to enforce
+in code before they exist.
 
 **Mechanics decided alongside the numbers (2026-11-24):**
 - **Annual billing**: a flat discount off monthly (25% to start, i.e. "3
