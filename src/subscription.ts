@@ -113,6 +113,50 @@ export async function fetchPlanLimits(): Promise<PlanLimits | null> {
   };
 }
 
+export interface PlanSizeLimits {
+  planKey: PlanKey;
+  displayName: string;
+  maxCodeColumns: number | null;
+  maxRows: number | null;
+}
+
+// Every paid-or-free tier's column/row ceiling, cheapest first -- not the signed-in user's own
+// plan (fetchPlanLimits above), every tier that exists, so a size-blocked CSV import (App.tsx)
+// can name the specific tier that would actually fit the file instead of a vague "upgrade your
+// plan". 'beta' is excluded: not a real purchasable tier, nothing to recommend upgrading to.
+// James's ask: a size-based block (an over-cap CSV import, or an oversized Library sample) should
+// say exactly which plan would cover it, not force the user to go compare the pricing page
+// themselves -- fetched once at sign-in (App.tsx) since this data changes rarely, alongside the
+// user's own fetchPlanLimits call.
+const UPGRADEABLE_TIER_ORDER: PlanKey[] = ['free', 'basic', 'advanced', 'enterprise'];
+
+export async function fetchAllPlanTierLimits(): Promise<PlanSizeLimits[] | null> {
+  const { data, error } = await supabase.from('subscription_plans').select('plan_key, display_name, max_code_columns, max_rows');
+  if (error || !data) {
+    console.error('fetchAllPlanTierLimits failed:', error);
+    return null;
+  }
+  const rows = data as Pick<PlanRow, 'plan_key' | 'display_name' | 'max_code_columns' | 'max_rows'>[];
+  return UPGRADEABLE_TIER_ORDER.map((key) => rows.find((r) => r.plan_key === key))
+    .filter((r): r is NonNullable<typeof r> => r !== undefined)
+    .map((r) => ({
+      planKey: r.plan_key,
+      displayName: r.display_name,
+      maxCodeColumns: r.max_code_columns,
+      maxRows: r.max_rows,
+    }));
+}
+
+// The cheapest tier (in UPGRADEABLE_TIER_ORDER) whose own column/row ceiling actually fits this
+// many levels/rows -- null maxRows means unlimited (same convention as PlanLimits.maxRows
+// throughout this file). Returns null only if no listed tier fits (fetch failed, or -- in
+// practice never, since every CSV this is even checked against has already passed the app's own
+// absolute MAX_LEVELS ceiling, which Enterprise's own max_code_columns always meets or exceeds).
+export function cheapestTierFor(tiers: PlanSizeLimits[] | null, numLevels: number, numRows: number): PlanSizeLimits | null {
+  if (!tiers) return null;
+  return tiers.find((t) => (t.maxCodeColumns == null || numLevels <= t.maxCodeColumns) && (t.maxRows == null || numRows <= t.maxRows)) ?? null;
+}
+
 /** Stage D5b: adjusts the signed-in user's own locked_taxonomy_count by delta (+1 on a real Lock,
  * -1 on Unlock -- never on Lock Taxonomy's own "Lock updates" re-sweep, and never on Stage D5a's
  * unrelated read-only-over-limit Library samples). Calls the narrow supabase/0014 RPC rather than
