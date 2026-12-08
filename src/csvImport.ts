@@ -17,6 +17,30 @@ export interface ParsedDiscreteCsv {
   codeDelimiterChar: string;
   suffixes: SuffixField[];
   rows: TaxonomyRow[];
+  /** Rows whose code and description don't sit at the same level — present (non-empty) only when
+   * at least one such row was found; absent otherwise. Left for the caller to resolve (see
+   * applyAlignmentResolution below) rather than blocking the import outright — James's report: a
+   * real file routinely has a handful of these (mis-copied codes, a handful of blank descriptions)
+   * among thousands of otherwise-fine rows, and refusing the whole file for that left no way to
+   * even look at it. */
+  alignmentIssues?: CsvAlignmentIssue[];
+}
+
+export interface CsvAlignmentIssue {
+  /** Index into `rows` above. */
+  rowIndex: number;
+  /** Short, human-findable label — row *numbers* drift from what's seen in Excel the moment a
+   * blank row upstream got dropped, but a row's own longest cell is something to Ctrl+F for. */
+  label: string;
+  /** One-line description of what's wrong with this specific row. */
+  message: string;
+  /** This row's deepest populated code column, or null if it has no code at all. */
+  codeLevel: number | null;
+  /** Every column index where this row has description text — normally exactly one entry
+   * (elsewhere in the row's own description columns) when it's just sitting at the wrong level;
+   * zero or more than one means there's no single position to resolve against (see
+   * applyAlignmentResolution), so those two shapes are left untouched by every resolution. */
+  descLevels: number[];
 }
 
 const CODE_CHARSET = new Set(['.', ..."0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".split('')]);
@@ -48,9 +72,16 @@ function joinIssueList(issues: string[]): string {
 // raw CSV columns) so it applies uniformly regardless of which detection path produced them; a
 // row with no code entered yet (every cell blank/pad) is left alone, since that's just a taxonomy
 // not coded yet, not a structural problem.
-function checkCodeDescriptionAlignment(rows: TaxonomyRow[]): string | null {
-  if (rows.length === 0 || rows[0].codes.length === 0) return null; // this import shape has no code columns at all
-  const issues: string[] = [];
+//
+// James's second report: a real file (1800+ rows) had 18 of these, scattered among otherwise
+// perfectly good data — refusing the whole import left no way to even look at the file, let alone
+// fix the 18 rows inside the tool rather than back in whatever produced the export. Returns the
+// full structured list instead of a single blocking error message; App.tsx offers the user a
+// choice of how to resolve every flagged row at once (applyAlignmentResolution below) rather than
+// forcing a re-export before any of it can be seen.
+function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlignmentIssue[] {
+  if (rows.length === 0 || rows[0].codes.length === 0) return []; // this import shape has no code columns at all
+  const issues: CsvAlignmentIssue[] = [];
   rows.forEach((row, i) => {
     let deepestCodeIdx = -1;
     row.codes.forEach((c, idx) => {
@@ -62,25 +93,68 @@ function checkCodeDescriptionAlignment(rows: TaxonomyRow[]): string | null {
       .filter((idx) => idx !== -1);
     const label = `row ${i + 1}`;
     if (populatedDescIdxs.length === 0) {
-      issues.push(`${label} (code "${row.codes.join('')}") has no description text at all`);
+      issues.push({
+        rowIndex: i,
+        label,
+        message: `${label} (code "${row.codes.join('')}") has no description text at all`,
+        codeLevel: deepestCodeIdx,
+        descLevels: [],
+      });
     } else if (populatedDescIdxs.length > 1) {
-      issues.push(`${label} has description text in more than one column (levels ${populatedDescIdxs.map((n) => n + 1).join(', ')})`);
+      issues.push({
+        rowIndex: i,
+        label,
+        message: `${label} has description text in more than one column (levels ${populatedDescIdxs.map((n) => n + 1).join(', ')})`,
+        codeLevel: deepestCodeIdx,
+        descLevels: populatedDescIdxs,
+      });
     } else if (populatedDescIdxs[0] !== deepestCodeIdx) {
       const text = row.descriptions[populatedDescIdxs[0]].trim();
       const shown = text.length > 40 ? `${text.slice(0, 40)}…` : text;
-      issues.push(
-        `${label} ("${shown}") has its code stopping at level ${deepestCodeIdx + 1} but its description ` +
+      issues.push({
+        rowIndex: i,
+        label: `${label} ("${shown}")`,
+        message:
+          `${label} ("${shown}") has its code stopping at level ${deepestCodeIdx + 1} but its description ` +
           `is in the level ${populatedDescIdxs[0] + 1} column`,
-      );
+        codeLevel: deepestCodeIdx,
+        descLevels: populatedDescIdxs,
+      });
     }
   });
-  if (issues.length === 0) return null;
-  return (
-    `${issues.length} row(s) have a code and description that don't line up at the same level: ${joinIssueList(issues)}. ` +
-    `Each row's description should sit in the column matching how deep its own code goes for that row — ` +
-    `give these rows their own code at the right level (rather than leaving it blank or reusing a parent's ` +
-    `code) and re-import.`
-  );
+  return issues;
+}
+
+export type CsvAlignmentResolution = 'keepDescriptionLevel' | 'keepCodeLevel' | 'asIs';
+
+// Applied once the user has picked a resolution in response to findCodeDescriptionAlignmentIssues'
+// findings (App.tsx's CsvAlignmentIssuesModal) — every flagged row is resolved the same way, since
+// asking for a separate decision per row (there can be dozens) would be its own kind of unusable.
+// A row with zero or multiple populated description columns has no single position to resolve
+// against regardless of which option is chosen, so it's left exactly as parsed either way (still
+// visible in the issue list, just not altered here) — the user fixes those few by hand.
+export function applyAlignmentResolution(parsed: ParsedDiscreteCsv, resolution: CsvAlignmentResolution): ParsedDiscreteCsv {
+  if (resolution === 'asIs' || !parsed.alignmentIssues?.length) {
+    return { ...parsed, alignmentIssues: undefined };
+  }
+  const rows = parsed.rows.map((row, i) => {
+    const issue = parsed.alignmentIssues!.find((iss) => iss.rowIndex === i);
+    if (!issue || issue.codeLevel === null || issue.descLevels.length !== 1) return row;
+    const [descLevel] = issue.descLevels;
+    if (resolution === 'keepDescriptionLevel') {
+      // The description stays put; that column becomes this row's true level, same as every
+      // other row — the code can't be trusted at that level (it was written for a different one),
+      // so it's blanked for manual recoding, exactly like Promote/Demote already does on every
+      // level change (Section 6.3).
+      return { ...row, codes: row.codes.map(() => '') };
+    }
+    // keepCodeLevel: the code's own depth is trusted instead; move the description text into the
+    // column matching how deep the code goes.
+    const descriptions = row.descriptions.map(() => '');
+    descriptions[issue.codeLevel!] = row.descriptions[descLevel];
+    return { ...row, descriptions };
+  });
+  return { ...parsed, rows, alignmentIssues: undefined };
 }
 
 // A minimal RFC4180-style CSV parser: quoted fields (with embedded commas/newlines/escaped
@@ -174,9 +248,15 @@ function buildResult(
       suffixValues: suffixValueCols.map((c) => r[c] ?? ''),
       ...(noteCol !== null && (r[noteCol] ?? '').trim() !== '' ? { note: (r[noteCol] ?? '').trim() } : {}),
     }));
-  const alignmentIssue = checkCodeDescriptionAlignment(rows);
-  if (alignmentIssue) return { error: alignmentIssue };
-  return { numLevels, delimiterPositions, codeDelimiterChar, suffixes, rows };
+  const alignmentIssues = findCodeDescriptionAlignmentIssues(rows);
+  return {
+    numLevels,
+    delimiterPositions,
+    codeDelimiterChar,
+    suffixes,
+    rows,
+    ...(alignmentIssues.length > 0 ? { alignmentIssues } : {}),
+  };
 }
 
 // Tries reading table[0] as a genuine header row — numbered code/description columns ("1",

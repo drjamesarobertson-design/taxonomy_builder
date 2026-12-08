@@ -52,12 +52,13 @@ import SimpleTaxonomySetup from './SimpleTaxonomySetup';
 import FlatListSetup from './FlatListSetup';
 import GuidanceBanner from './GuidanceBanner';
 import SettingsModal from './SettingsModal';
-import { parseDiscreteCsv, parseCompositeCodeCsv, parseMultiColumnDescriptionCsv, parseFlatCodeDescriptionCsv, buildSeparatedCsv, readFileAsText } from './csvImport';
-import type { ParsedCompositeCsv } from './csvImport';
+import { parseDiscreteCsv, parseCompositeCodeCsv, parseMultiColumnDescriptionCsv, parseFlatCodeDescriptionCsv, buildSeparatedCsv, readFileAsText, applyAlignmentResolution } from './csvImport';
+import type { ParsedCompositeCsv, CsvAlignmentResolution } from './csvImport';
 import SeparateCodeElementsSetup from './SeparateCodeElementsSetup';
 import type { ParsedDiscreteCsv } from './csvImport';
 import CsvImportConfirm from './CsvImportConfirm';
 import type { CsvImportFields } from './CsvImportConfirm';
+import CsvAlignmentIssuesModal from './CsvAlignmentIssuesModal';
 import type { SettingsFields } from './SettingsModal';
 import Grid from './Grid';
 import Logo from './Logo';
@@ -396,6 +397,18 @@ export default function App() {
      * Taxonomy wizard's own "Limit to Single Code Column" checkbox sets, and for the same
      * reason: a flat list has no headings, so every entry is a leaf (also turns on
      * properCaseOnly). */
+    column1CodeLength?: number;
+  } | null>(null);
+  // James's report: a file whose code/description columns don't line up at the same level on a
+  // handful of rows used to refuse the whole import outright, with every issue squashed onto one
+  // hard-to-read line. Caught before pendingCsvImport is ever set (CsvAlignmentIssuesModal, below)
+  // so the user can step through what's wrong and choose how to resolve every flagged row at once
+  // -- same extra fields as pendingCsvImport above, since this holds exactly what would otherwise
+  // have gone straight there, until a resolution is chosen (handleAlignmentResolve).
+  const [pendingAlignmentIssues, setPendingAlignmentIssues] = useState<{
+    parsed: ParsedDiscreteCsv;
+    defaultTitle: string;
+    hideCodeColumns?: boolean;
     column1CodeLength?: number;
   } | null>(null);
   // James's ask: "Separate Out Code Elements" — a variant CSV import for files carrying one
@@ -2536,10 +2549,25 @@ export default function App() {
       }
       setLoadError(null);
       const defaultTitle = file.name.replace(/\.csv$/i, '');
-      setPendingCsvImport({ parsed, defaultTitle });
+      if (parsed.alignmentIssues?.length) {
+        setPendingAlignmentIssues({ parsed, defaultTitle });
+      } else {
+        setPendingCsvImport({ parsed, defaultTitle });
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Could not read this file.');
     }
+  }
+
+  // CsvAlignmentIssuesModal's own choice of how to bring in every flagged row at once (James's
+  // ask, after reporting the old hard-block-and-dump-every-issue-in-one-paragraph behaviour).
+  // Resolved rows flow straight into the same pendingCsvImport/CsvImportConfirm step every other
+  // CSV import already goes through.
+  function handleAlignmentResolve(resolution: CsvAlignmentResolution) {
+    if (!pendingAlignmentIssues) return;
+    const { parsed, ...rest } = pendingAlignmentIssues;
+    setPendingAlignmentIssues(null);
+    setPendingCsvImport({ parsed: applyAlignmentResolution(parsed, resolution), ...rest });
   }
 
   function handleCsvImportConfirm(fields: CsvImportFields) {
@@ -2708,7 +2736,11 @@ export default function App() {
       setLoadError(null);
       const defaultTitle = file.name.replace(/\.csv$/i, '');
       const column1CodeLength = Math.max(1, ...parsed.rows.map((row) => (row.codes[0] ?? '').length));
-      setPendingCsvImport({ parsed, defaultTitle, column1CodeLength });
+      if (parsed.alignmentIssues?.length) {
+        setPendingAlignmentIssues({ parsed, defaultTitle, column1CodeLength });
+      } else {
+        setPendingCsvImport({ parsed, defaultTitle, column1CodeLength });
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Could not read this file.');
     }
@@ -4058,6 +4090,15 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {pendingAlignmentIssues && (
+        <CsvAlignmentIssuesModal
+          issues={pendingAlignmentIssues.parsed.alignmentIssues ?? []}
+          onResolve={handleAlignmentResolve}
+          onCancel={() => setPendingAlignmentIssues(null)}
+          helpText={helpText}
+        />
       )}
 
       {pendingCsvImport && (
