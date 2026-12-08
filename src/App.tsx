@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { TaxonomyProject, TaxonomyRow, TaxonomySettings, SuffixField, CodeRestriction, WorkflowLevel } from './types';
 import { createEmptyRow, createProject, growRowsToLevels, CODE_RESTRICTIONS } from './types';
 import { saveProjectToFile, loadProjectFromFile, saveAutosave, loadAutosave, clearAutosave } from './storage';
@@ -154,7 +155,7 @@ export default function App() {
   // way window.confirm() did -- a React dialog's answer only ever arrives later, on its own
   // click -- so every call site that used to read `if (!confirmWithBeep(...)) return;` now passes
   // its "proceed" logic in as onConfirm instead.
-  const [appAlertMessage, setAppAlertMessage] = useState<string | null>(null);
+  const [appAlertMessage, setAppAlertMessage] = useState<ReactNode | null>(null);
   const [appConfirmState, setAppConfirmState] = useState<{
     message: string;
     onConfirm: () => void;
@@ -162,9 +163,29 @@ export default function App() {
     cancelLabel?: string;
   } | null>(null);
 
-  function alertWithBeep(message: string) {
+  function alertWithBeep(message: ReactNode) {
     playAlertBeep();
     setAppAlertMessage(message);
+  }
+
+  // James's ask: every plan-limit message (a size-blocked CSV import, an oversized Library
+  // sample, the Library-entries cap, the locked-taxonomies cap) should offer a direct way to
+  // upgrade, not just say "upgrade for more" and leave the user to go find My Account themselves.
+  // `onBeforeNavigate` closes whatever dialog/alert is currently showing this link -- different at
+  // each call site -- before My Account opens on top of it, rather than stacking two overlays.
+  function upgradeLink(onBeforeNavigate: () => void) {
+    return (
+      <button
+        type="button"
+        className="inline-upgrade-link"
+        onClick={() => {
+          onBeforeNavigate();
+          setShowAccountPage(true);
+        }}
+      >
+        Go to My Account to upgrade
+      </button>
+    );
   }
 
   function confirmWithBeep(
@@ -382,7 +403,7 @@ export default function App() {
     return () => document.removeEventListener('keydown', handleGlobalEnterKey);
   }, []);
 
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ReactNode | null>(null);
   const [dirty, setDirty] = useState(false);
   const [autoFocusFirstRow, setAutoFocusFirstRow] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -955,7 +976,7 @@ export default function App() {
   // load-error banner elsewhere on the page while his attention was on this dialog, so it went
   // unnoticed. Shown inline in the dialog itself instead, same as a field-error in Settings.
   // Also carries the duplicate-title error below (same dialog, same slot -- never both at once).
-  const [libraryFormError, setLibraryFormError] = useState<string | null>(null);
+  const [libraryFormError, setLibraryFormError] = useState<ReactNode | null>(null);
   // James's ask: let the taxonomy's name be adjusted right here, before it's saved to the
   // Library, rather than only after the fact via a separate rename — initialised from the
   // taxonomy's own current title each time the dialog opens.
@@ -1154,11 +1175,20 @@ export default function App() {
     );
   }
 
+  function closeLibraryCapDialogs() {
+    setShowLibraryCategoryPrompt(false);
+    setShowLibraryOverwritePrompt(false);
+    setLibraryFormError(null);
+  }
+
   function confirmAddToLibrary() {
     if (!project) return;
     if (libraryEntriesCapReached()) {
       setLibraryFormError(
-        `Your ${planLimits?.displayName ?? 'current'} plan allows up to ${planLimits?.maxLibraryEntries} Library entries of your own. Remove one first, or upgrade for more.`,
+        <>
+          Your {planLimits?.displayName ?? 'current'} plan allows up to {planLimits?.maxLibraryEntries} Library entries of
+          your own. Remove one first, or {upgradeLink(closeLibraryCapDialogs)}.
+        </>,
       );
       return;
     }
@@ -1205,7 +1235,10 @@ export default function App() {
     if (!project || !currentLibraryEntryId) return;
     if (libraryEntriesCapReached()) {
       setLibraryFormError(
-        `Your ${planLimits?.displayName ?? 'current'} plan allows up to ${planLimits?.maxLibraryEntries} Library entries of your own. Remove one first, or upgrade for more.`,
+        <>
+          Your {planLimits?.displayName ?? 'current'} plan allows up to {planLimits?.maxLibraryEntries} Library entries of
+          your own. Remove one first, or {upgradeLink(closeLibraryCapDialogs)}.
+        </>,
       );
       return;
     }
@@ -1331,7 +1364,12 @@ export default function App() {
     // showing the "📖 Read Only" badge (whose own tooltip already has this same fallback) --
     // the two must never disagree about whether this taxonomy is read-only.
     if (opened.settings.readOnlyDueToPlanLimit) {
-      alertWithBeep(opened.settings.readOnlyReason ?? 'This sample exceeds your current plan’s limit. Read-only for study purposes.');
+      alertWithBeep(
+        <>
+          {opened.settings.readOnlyReason ?? 'This sample exceeds your current plan’s limit. Read-only for study purposes.'}{' '}
+          {upgradeLink(() => setAppAlertMessage(null))}
+        </>,
+      );
     }
     setProject(opened);
     setCurrentLibraryEntryId(entry.id);
@@ -1694,7 +1732,11 @@ export default function App() {
     // samples, which never call this function at all.
     const maxLocked = planLimits?.maxLockedTaxonomies;
     if (maxLocked != null && (planLimits?.lockedTaxonomyCount ?? 0) >= maxLocked) {
-      setLoadError(lockCapMessage(maxLocked));
+      setLoadError(
+        <>
+          {lockCapMessage(maxLocked)} {upgradeLink(() => setLoadError(null))}
+        </>,
+      );
       return;
     }
     // James's report: Lock allowed locking a taxonomy with no codes at all. This is a hard
@@ -2750,7 +2792,11 @@ export default function App() {
     setPendingCsvImport(null);
     setProjectGeneration((g) => g + 1);
     if (overLimit) {
-      alertWithBeep(newProject.settings.readOnlyReason!);
+      alertWithBeep(
+        <>
+          {newProject.settings.readOnlyReason!} {upgradeLink(() => setAppAlertMessage(null))}
+        </>,
+      );
     } else {
       // Opens straight onto ImportIssuesPanel (rather than via openImportIssuesPanel, which reads
       // last render's `project` -- still the old one here, before this setProject takes effect)

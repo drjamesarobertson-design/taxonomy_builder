@@ -2621,3 +2621,25 @@ body.app-dark-theme .taxonomy-meta .purpose {
   margin: 0 0 0.75rem;
   font-weight: 400;
 }
+
+/* James's ask: every plan-limit message (App.tsx's upgradeLink) should offer a direct way to
+   upgrade -- styled as an inline text link within the sentence it's embedded in, not a boxy
+   button, since it always sits mid-paragraph. */
+.inline-upgrade-link {
+  display: inline;
+  /* !important: overrides .validation-dialog button's own generic padding -- this link appears
+     inside several different containers (an alert, a form error, a load-error line), always
+     mid-sentence, so it can't rely on out-specificing each one's own ancestor context. */
+  padding: 0 !important;
+  margin: 0 !important;
+  background: none !important;
+  border: none !important;
+  color: #1a56db;
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+
+.inline-upgrade-link:hover {
+  color: #12409e;
+}
