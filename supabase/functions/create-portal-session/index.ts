@@ -33,6 +33,14 @@
 // person to open the portal fixes it again with no further dashboard hunting needed. Failures here
 // are logged and swallowed, never block opening the portal -- cancelling and updating the card on
 // file still matter even if the switch-plans list couldn't be refreshed this time.
+//
+// James's follow-up, once the above was confirmed working: the switch-plan option only showed up
+// after an extra click through from the portal's own Overview page into the subscription's own
+// detail view ("very obscure") -- our "Manage Subscription" button should land there directly.
+// Stripe's flow_data lets a portal session open straight onto a specific flow instead of Overview;
+// passed below whenever this account's own Stripe subscription ID is on file (every paid account
+// should have one, via the webhook -- see supabase/0011_create_subscriptions.sql), falling back to
+// the plain Overview-first behaviour on the (should-never-happen) chance it's missing.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Stripe from 'npm:stripe@17.5.0';
@@ -117,7 +125,7 @@ Deno.serve(async (req) => {
 
     const { data: subscription, error: subError } = await adminClient
       .from('subscriptions')
-      .select('stripe_customer_id')
+      .select('stripe_customer_id, stripe_subscription_id')
       .eq('user_id', user.id)
       .single();
     if (subError || !subscription) {
@@ -131,6 +139,7 @@ Deno.serve(async (req) => {
         400,
       );
     }
+    const subscriptionId = subscription.stripe_subscription_id as string | null;
 
     try {
       await ensureSubscriptionSwitchingEnabled(adminClient);
@@ -141,6 +150,14 @@ Deno.serve(async (req) => {
     const portalSession = await stripe.billingPortal.sessions.create({
       customer: customerId,
       return_url: APP_URL,
+      ...(subscriptionId
+        ? {
+            flow_data: {
+              type: 'subscription_update',
+              subscription_update: { subscription: subscriptionId },
+            },
+          }
+        : {}),
     });
 
     return jsonResponse({ url: portalSession.url });
