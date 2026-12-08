@@ -103,11 +103,14 @@ import { startCheckout, type PaidPlanKey } from './checkout';
 import { downloadDatabaseBackup } from './databaseBackup';
 import {
   fetchPlanLimits,
+  fetchAllPlanTierLimits,
+  cheapestTierFor,
   isExpired,
   effectiveMaxLevels,
   effectiveMaxRows,
   adjustLockedTaxonomyCount,
   type PlanLimits,
+  type PlanSizeLimits,
 } from './subscription';
 import ExpiredSubscriptionScreen from './ExpiredSubscriptionScreen';
 import { AlertDialog, ConfirmMessageDialog } from './MessageDialog';
@@ -274,6 +277,12 @@ export default function App() {
   // against his own account via the existing "Test Checkout" dropdown, the same way Stage C was
   // tested, rather than a hardcoded bypass nothing could ever actually verify.
   const [planLimits, setPlanLimits] = useState<PlanLimits | null>(null);
+  // James's ask: a size-blocked CSV import should name the specific tier that would actually fit
+  // the file, not a vague "upgrade your plan" -- every tier's own column/row ceiling, fetched once
+  // at sign-in alongside planLimits above (this data is the same regardless of who's asking, so
+  // it doesn't need the re-fetch-on-every-authedEmail-change planLimits itself needs, but still
+  // needs a session to query Supabase at all).
+  const [allPlanTiers, setAllPlanTiers] = useState<PlanSizeLimits[] | null>(null);
   // Automated testing hook, dev builds only: Supabase now owns real sign-on, but the sandboxed
   // environment this is developed in has no network path to Supabase's own domain (a hard
   // gateway policy, confirmed via the proxy's own status endpoint) — so every Playwright test
@@ -1066,6 +1075,9 @@ export default function App() {
     fetchPlanLimits()
       .then(setPlanLimits)
       .catch((err) => console.error('fetchPlanLimits failed:', err));
+    fetchAllPlanTierLimits()
+      .then(setAllPlanTiers)
+      .catch((err) => console.error('fetchAllPlanTierLimits failed:', err));
   }, [authedEmail]);
 
   // James's ask (2026-12-07): clicking a specific tier's "Start Free Trial" button on the public
@@ -1240,6 +1252,31 @@ export default function App() {
     return (
       `This taxonomy has ${project.settings.numLevels} columns and ${project.rows.length} rows, exceeding your ` +
       `current plan's limit of ${allowed}. Read-only for study purposes.`
+    );
+  }
+
+  // James's report: importing an over-plan-limit CSV that ALSO had code/description alignment
+  // issues (findCodeDescriptionAlignmentIssues) showed only the plain size message above, with no
+  // mention of the errors at all -- ImportIssuesPanel is skipped entirely on a read-only import
+  // (nothing for its resolution buttons to do on a protected row), so those rows' own problems
+  // went completely unmentioned. James: rather than try to make the panel work against a blocked
+  // account, just say so plainly, and name the specific tier that would actually fit this file --
+  // not a blanket "Advanced or Enterprise", since a file this size may need Enterprise specifically
+  // (e.g. row count alone can exceed Advanced's cap by an order of magnitude or more).
+  function csvImportOverLimitReason(
+    project: TaxonomyProject,
+    maxLevels: number,
+    maxRows: number | null,
+    alignmentIssueCount: number,
+  ): string {
+    const base = readOnlyOverLimitReason(project, maxLevels, maxRows);
+    const tier = cheapestTierFor(allPlanTiers, project.settings.numLevels, project.rows.length);
+    const upgradeClause = tier ? ` Upgrade to ${tier.displayName} to edit it${alignmentIssueCount > 0 ? ' and fix them' : ''}.` : '';
+    if (alignmentIssueCount === 0) return base + upgradeClause;
+    return (
+      `${base} Errors have also been found in ${alignmentIssueCount} row${alignmentIssueCount === 1 ? '' : 's'} ` +
+      `(code and description not lining up at the same level), but your account doesn't provide for editing ` +
+      `them.${upgradeClause}`
     );
   }
 
@@ -2698,7 +2735,7 @@ export default function App() {
     const overLimit = newProject.settings.numLevels > maxLevels || (maxRows != null && newProject.rows.length > maxRows);
     if (overLimit) {
       newProject.settings.readOnlyDueToPlanLimit = true;
-      newProject.settings.readOnlyReason = readOnlyOverLimitReason(newProject, maxLevels, maxRows);
+      newProject.settings.readOnlyReason = csvImportOverLimitReason(newProject, maxLevels, maxRows, parsed.alignmentIssues?.length ?? 0);
       newProject.rows = newProject.rows.map((row) => (row.protected ? row : { ...row, protected: true }));
     }
 
