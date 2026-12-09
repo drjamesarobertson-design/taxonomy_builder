@@ -459,6 +459,22 @@ export default function App() {
      * properCaseOnly). */
     column1CodeLength?: number;
   } | null>(null);
+  // James's report (2026-12-09): a CSV too big for the current plan used to go straight into the
+  // read-only treatment below with no other option -- and worse, if he'd actually just upgraded in
+  // another tab, the plan-limit check here could still be looking at stale data (Stripe's webhook
+  // updating `subscriptions` lags a few seconds behind the browser returning from Checkout/the
+  // Billing Portal), so a genuinely-good-enough account still got told to upgrade. Decided: no
+  // automatic retry/polling (he asked for the simpler of two options) -- instead, a fresh plan-limit
+  // check right at this decision point (handleCsvImportConfirm re-fetches before deciding, rather
+  // than trusting whatever was loaded at sign-in), and if it's STILL over the limit, this dialog
+  // offers an explicit choice instead of silently picking one outcome: clear the grid now and come
+  // back to re-import once the upgrade's actually taken effect, or go ahead and look at it read-only
+  // today, diagnostics skipped, clearly labelled as such either way.
+  const [pendingCsvOverLimitChoice, setPendingCsvOverLimitChoice] = useState<{
+    readOnlyProject: TaxonomyProject;
+    blankProject: TaxonomyProject;
+    tier: PlanSizeLimits | null;
+  } | null>(null);
   // James's ask: "Separate Out Code Elements" — a variant CSV import for files carrying one
   // composite/concatenated code per row instead of this app's own one-char-per-column layout.
   // Its own file picker and its own delimiter-setup step (SeparateCodeElementsSetup.tsx) feed
@@ -1334,9 +1350,10 @@ export default function App() {
     maxLevels: number,
     maxRows: number | null,
     alignmentIssueCount: number,
+    tiers: PlanSizeLimits[] | null,
   ): string {
     const base = readOnlyOverLimitReason(project, maxLevels, maxRows);
-    const tier = cheapestTierFor(allPlanTiers, project.settings.numLevels, project.rows.length);
+    const tier = cheapestTierFor(tiers, project.settings.numLevels, project.rows.length);
     const upgradeClause = tier ? ` Upgrade to ${tier.displayName} to edit it${alignmentIssueCount > 0 ? ' and fix them' : ''}.` : '';
     if (alignmentIssueCount === 0) return base + upgradeClause;
     return (
@@ -2768,7 +2785,61 @@ export default function App() {
     }
   }
 
-  function handleCsvImportConfirm(fields: CsvImportFields) {
+  // Shared tail end of a successful CSV import commit -- the normal (not-over-limit) path below,
+  // and both of pendingCsvOverLimitChoice's own resolutions, all land here.
+  function commitCsvImport(finalProject: TaxonomyProject) {
+    setProject(finalProject);
+    setDirty(true);
+    setAutoFocusFirstRow(false);
+    setLoadError(null);
+    setUndoStack([]);
+    setRedoStack([]);
+    lastEditKeyRef.current = null;
+    setCurrentLibraryEntryId(null);
+    setProjectGeneration((g) => g + 1);
+    // Opens straight onto ImportIssuesPanel (rather than via openImportIssuesPanel, which reads
+    // last render's `project` -- still the old one here, before this setProject takes effect)
+    // whenever this import actually flagged something; never for a read-only project (every row
+    // is protected there, nothing for the panel's resolution buttons to do).
+    const firstFlagged = finalProject.rows.find((r) => r.importIssue);
+    if (!finalProject.settings.readOnlyDueToPlanLimit && firstFlagged) {
+      setImportReviewRowId(firstFlagged.id);
+      jumpToImportIssueRow(firstFlagged.id);
+    }
+  }
+
+  function resolveCsvOverLimitAsReadOnly() {
+    if (!pendingCsvOverLimitChoice) return;
+    const { readOnlyProject, tier } = pendingCsvOverLimitChoice;
+    setPendingCsvOverLimitChoice(null);
+    commitCsvImport(readOnlyProject);
+    alertWithBeep(
+      <>
+        {sentenceLines(readOnlyProject.settings.readOnlyReason!)}
+        <br />
+        {upgradeLink(() => setAppAlertMessage(null), tier)}
+      </>,
+    );
+  }
+
+  function resolveCsvOverLimitAsBlank() {
+    if (!pendingCsvOverLimitChoice) return;
+    const { blankProject, tier } = pendingCsvOverLimitChoice;
+    setPendingCsvOverLimitChoice(null);
+    commitCsvImport(blankProject);
+    const shown = tier ? `${tier.displayName} or higher` : 'an upgrade';
+    alertWithBeep(
+      <>
+        {sentenceLines(
+          `The taxonomy has been cleared. Once your account shows ${shown}, choose Import CSV again to bring this file in with full editing and diagnostics.`,
+        )}
+        <br />
+        {upgradeLink(() => setAppAlertMessage(null), tier)}
+      </>,
+    );
+  }
+
+  async function handleCsvImportConfirm(fields: CsvImportFields) {
     if (!pendingCsvImport) return;
     const { parsed, hideCodeColumns, column1CodeLength } = pendingCsvImport;
     const newProject = createProject(
@@ -2811,47 +2882,57 @@ export default function App() {
     // all. Imported read-only instead, exactly like an oversized Library sample
     // (applyReadOnlyOverLimit above): every row protected, same settings fields, same explicit
     // pop-up explaining why.
-    const maxLevels = effectiveMaxLevels(planLimits);
-    const maxRows = effectiveMaxRows(planLimits);
+    //
+    // James's follow-up (2026-12-09): re-fetches plan limits fresh right here, rather than trusting
+    // whatever planLimits/allPlanTiers this session loaded at sign-in -- Stripe's webhook updating
+    // `subscriptions` lags a little behind the browser returning from Checkout/the Billing Portal,
+    // so a same-session retry straight after a genuinely-completed upgrade could otherwise still see
+    // stale, too-small numbers here.
+    const [freshLimits, freshTiers] = await Promise.all([
+      fetchPlanLimits().catch(() => null),
+      fetchAllPlanTierLimits().catch(() => null),
+    ]);
+    if (freshLimits) setPlanLimits(freshLimits);
+    if (freshTiers) setAllPlanTiers(freshTiers);
+    const limitsForCheck = freshLimits ?? planLimits;
+    const tiersForCheck = freshTiers ?? allPlanTiers;
+
+    const maxLevels = effectiveMaxLevels(limitsForCheck);
+    const maxRows = effectiveMaxRows(limitsForCheck);
     const overLimit = newProject.settings.numLevels > maxLevels || (maxRows != null && newProject.rows.length > maxRows);
-    if (overLimit) {
-      newProject.settings.readOnlyDueToPlanLimit = true;
-      newProject.settings.readOnlyReason = csvImportOverLimitReason(newProject, maxLevels, maxRows, parsed.alignmentIssues?.length ?? 0);
-      newProject.rows = newProject.rows.map((row) => (row.protected ? row : { ...row, protected: true }));
+
+    setPendingCsvImport(null);
+
+    if (!overLimit) {
+      commitCsvImport(newProject);
+      return;
     }
 
-    setProject(newProject);
-    setDirty(true);
-    setAutoFocusFirstRow(false);
-    setLoadError(null);
-    setUndoStack([]);
-    setRedoStack([]);
-    lastEditKeyRef.current = null;
-    setCurrentLibraryEntryId(null);
-    setPendingCsvImport(null);
-    setProjectGeneration((g) => g + 1);
-    if (overLimit) {
-      alertWithBeep(
-        <>
-          {sentenceLines(newProject.settings.readOnlyReason!)}
-          <br />
-          {upgradeLink(
-            () => setAppAlertMessage(null),
-            cheapestTierFor(allPlanTiers, newProject.settings.numLevels, newProject.rows.length),
-          )}
-        </>,
-      );
-    } else {
-      // Opens straight onto ImportIssuesPanel (rather than via openImportIssuesPanel, which reads
-      // last render's `project` -- still the old one here, before this setProject takes effect)
-      // whenever this import actually flagged something; skipped under overLimit since every row
-      // is read-only there anyway, nothing for the panel's resolution buttons to do.
-      const firstFlagged = newProject.rows.find((r) => r.importIssue);
-      if (firstFlagged) {
-        setImportReviewRowId(firstFlagged.id);
-        jumpToImportIssueRow(firstFlagged.id);
-      }
-    }
+    // Still over limit even after the fresh check above -- rather than silently picking one
+    // outcome, let James choose: clear the grid now and come back once the upgrade's actually
+    // taken effect, or go ahead and look at it today, read-only, diagnostics skipped (never
+    // automatic -- he asked for the simpler of two options here, no background polling).
+    const readOnlyProject: TaxonomyProject = {
+      ...newProject,
+      settings: {
+        ...newProject.settings,
+        readOnlyDueToPlanLimit: true,
+        readOnlyReason: csvImportOverLimitReason(
+          newProject,
+          maxLevels,
+          maxRows,
+          parsed.alignmentIssues?.length ?? 0,
+          tiersForCheck,
+        ),
+      },
+      rows: newProject.rows.map((row) => (row.protected ? row : { ...row, protected: true })),
+    };
+    const blankProject: TaxonomyProject = { ...newProject, rows: [] };
+    setPendingCsvOverLimitChoice({
+      readOnlyProject,
+      blankProject,
+      tier: cheapestTierFor(tiersForCheck, newProject.settings.numLevels, newProject.rows.length),
+    });
   }
 
   function handleSeparateCodeCsvClick() {
@@ -4338,6 +4419,24 @@ export default function App() {
           onConfirm={handleCsvImportConfirm}
           onCancel={() => setPendingCsvImport(null)}
           helpText={helpText}
+        />
+      )}
+
+      {pendingCsvOverLimitChoice && (
+        <ConfirmMessageDialog
+          message={
+            <>
+              {sentenceLines(pendingCsvOverLimitChoice.readOnlyProject.settings.readOnlyReason!)}
+              <br />
+              <br />
+              You can clear the taxonomy now and come back to import it properly once your account's upgrade
+              has taken effect, or go ahead and look at it today, read-only, with diagnostics skipped.
+            </>
+          }
+          cancelLabel="Import Anyway (Read-Only)"
+          onCancel={resolveCsvOverLimitAsReadOnly}
+          confirmLabel="Clear & Wait for Upgrade"
+          onConfirm={resolveCsvOverLimitAsBlank}
         />
       )}
 
