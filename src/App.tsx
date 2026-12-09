@@ -1923,6 +1923,14 @@ export default function App() {
   // for whichever one importReviewRowId points at, if it's still genuinely misaligned -- derived
   // fresh from `project` on every render rather than kept in state, so a row fixed since the panel
   // last opened (by editing it directly, Grid.tsx clearing its flag) simply drops out of both.
+  //
+  // James's report: Grid.tsx clears a row's own importIssue flag the moment any of its cells is
+  // edited -- useful elsewhere, but here it meant the panel vanished mid-correction, the instant
+  // his FIRST keystroke fixed one cell, even with other cells on that same row still needing a
+  // fix. The panel's own render below no longer requires the current row to still be flagged --
+  // only importReviewRowId being set -- so editing the row just drops its resolution buttons
+  // (findCodeDescriptionAlignmentIssues has nothing left to say about it) while Previous/Next/
+  // Clear Flag/Close stay available, and he moves on only when he actually clicks Next.
   const importFlaggedRows = project?.rows.filter((r) => r.importIssue) ?? [];
   const importLiveIssues = project ? findCodeDescriptionAlignmentIssues(project.rows) : [];
   const importCurrentIssue = importReviewRowId
@@ -5020,7 +5028,7 @@ export default function App() {
         />
       )}
 
-      {importReviewRowId && importFlaggedRows.some((r) => r.id === importReviewRowId) && (
+      {importReviewRowId && (
         <ImportIssuesPanel
           remaining={importFlaggedRows.length}
           issue={importCurrentIssue ?? null}

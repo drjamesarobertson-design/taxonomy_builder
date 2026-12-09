@@ -109,10 +109,14 @@ export default function ImportIssuesPanel({ remaining, issue, anchor, onResolve,
           <button type="button" onClick={onClearFlag}>
             Clear Flag
           </button>
-          <button type="button" onClick={onPrevious} disabled={remaining <= 1}>
+          {/* remaining can now go to 0 while this panel is still open and showing the row whose
+              flag just cleared (App.tsx no longer closes the panel the instant that happens) --
+              disabled only once there's truly nothing left anywhere, not just whenever this one
+              row doesn't itself count toward "remaining" any more. */}
+          <button type="button" onClick={onPrevious} disabled={remaining === 0}>
             ◀ Previous
           </button>
-          <button type="button" onClick={onSkip} disabled={remaining <= 1}>
+          <button type="button" onClick={onSkip} disabled={remaining === 0}>
             Next ▶
           </button>
         </div>

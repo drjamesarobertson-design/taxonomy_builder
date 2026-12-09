@@ -10,6 +10,7 @@
 
 import type { SuffixField, TaxonomyRow } from './types';
 import { MAX_LEVELS } from './types';
+import { isAllCaps } from './caseUtils';
 
 export interface ParsedDiscreteCsv {
   numLevels: number;
@@ -111,7 +112,29 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
         descLevels: populatedDescIdxs,
       });
     } else if (populatedDescIdxs[0] !== deepestCodeIdx) {
-      const text = row.descriptions[populatedDescIdxs[0]].trim();
+      const descLevel = populatedDescIdxs[0];
+      const text = row.descriptions[descLevel].trim();
+      // James's report (the real Milling file, row 438): a deliberate "fill to end" sentinel --
+      // an ALL CAPS heading like "END OF INCOME" whose code then repeats a single character
+      // (e.g. "z") all the way to the last column, past its own description's level, to give a
+      // report an inclusive range up to "end of everything here" rather than stopping at a
+      // specific sibling. Not a real mismatch: every one of those extra code levels is identical
+      // to the others (a genuine deeper code would have distinct values level by level), and the
+      // description reads as a structural heading (Section 4.3), not a posting-level entry.
+      //
+      // Requires at least two extra levels (not just one): a single extra code character trivially
+      // "equals itself", which caught (and wrongly exempted) James's own row 797 -- a genuine,
+      // ordinary one-level-too-deep mismatch that just happened to have one trailing digit, not a
+      // deliberate multi-level fill.
+      if (
+        deepestCodeIdx - descLevel >= 2 &&
+        isAllCaps(text) &&
+        row.codes
+          .slice(descLevel + 1, deepestCodeIdx + 1)
+          .every((c) => c !== '' && c !== '.' && c === row.codes[descLevel + 1])
+      ) {
+        return;
+      }
       const shown = text.length > 40 ? `${text.slice(0, 40)}…` : text;
       issues.push({
         rowIndex: i,
@@ -142,11 +165,15 @@ export function resolveAlignmentIssueRow(row: TaxonomyRow, issue: CsvAlignmentIs
   if (resolution === 'asIs' || issue.codeLevel === null || issue.descLevels.length !== 1) return row;
   const [descLevel] = issue.descLevels;
   if (resolution === 'keepDescriptionLevel') {
-    // The description stays put; that column becomes this row's true level, same as every other
-    // row — the code can't be trusted at that level (it was written for a different one), so it's
-    // blanked for manual recoding, exactly like Promote/Demote already does on any level change
-    // (Section 6.3).
-    return { ...row, codes: row.codes.map(() => '') };
+    // The description stays put; that column becomes this row's true level. Only the portion of
+    // the code PAST that level can't be trusted (it was written assuming a different, deeper
+    // level) -- blanked for manual recoding, same principle as Promote/Demote (Section 6.3).
+    // Levels up to and including the description's own are left alone: James's report (the real
+    // Milling file, row 797) was a code one level too deep ("3,5,6,1,1" where the description
+    // sat at level 4, not 5) -- this used to blank the ENTIRE code, including the three leading
+    // levels that were already correct, forcing a full manual re-type instead of fixing the one
+    // wrong digit.
+    return { ...row, codes: row.codes.map((c, idx) => (idx <= descLevel ? c : '')) };
   }
   // keepCodeLevel: the code's own depth is trusted instead; move the description text into the
   // column matching how deep the code goes.
