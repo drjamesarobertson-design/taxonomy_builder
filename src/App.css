@@ -2622,6 +2622,26 @@ body.app-dark-theme .taxonomy-meta .purpose {
   font-weight: 400;
 }
 
+/* James's ask: "Apply to every row with the same issue" used to close the panel outright, leaving
+   every row it just fixed still pink with no way to bulk-clear. This sits right under the row
+   count, standing out from the ordinary per-row message below it. */
+.import-issues-bulk-clear {
+  background: #eef6ff;
+  border: 1px solid #b3d7ff;
+  border-radius: 4px;
+  padding: 0.5rem 0.6rem;
+  margin: 0 0 0.75rem;
+}
+
+.import-issues-bulk-clear p {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+}
+
+.import-issues-bulk-clear .audit-panel-actions {
+  margin: 0;
+}
+
 /* James's ask: every plan-limit message (App.tsx's upgradeLink) should offer a direct way to
    upgrade -- styled as an inline text link within the sentence it's embedded in, not a boxy
    button, since it always sits mid-paragraph. */

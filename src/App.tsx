@@ -792,6 +792,10 @@ export default function App() {
   // panel last opened simply stops showing resolution controls, with nothing to keep in sync.
   const [importReviewRowId, setImportReviewRowId] = useState<string | null>(null);
   const [importReviewAnchor, setImportReviewAnchor] = useState<{ top: number; left: number } | null>(null);
+  // James's ask: after "Apply to every row with the same issue" fixes a batch, offer to clear
+  // their flags too, rather than leaving them all pink with no way to bulk-clear. Holds the row
+  // ids that bulk resolve just fixed, until the user says yes/no.
+  const [importBulkClearRowIds, setImportBulkClearRowIds] = useState<string[] | null>(null);
   // The one DOM id currently wearing the audit-target-cell highlight, so the NEXT jump (or
   // Exit) can clean up the PREVIOUS one before applying a new one — a plain ref rather than
   // state, since it's a direct DOM side effect, not something that drives a render.
@@ -1955,6 +1959,7 @@ export default function App() {
   function closeImportIssuesPanel() {
     setImportReviewRowId(null);
     setImportReviewAnchor(null);
+    setImportBulkClearRowIds(null);
   }
 
   function stepImportIssueRow(direction: 1 | -1) {
@@ -1976,8 +1981,13 @@ export default function App() {
   // untouched -- so the panel re-renders the SAME row, which the live re-check (importCurrentIssue)
   // now finds genuinely fixed; its own "no longer misaligned" message (ImportIssuesPanel) becomes
   // the prompt to confirm (Clear Flag) or keep editing by hand, and James moves on only by
-  // clicking Next himself. applyToAll is different in kind -- a bulk action across however many
-  // rows, not one row to review -- so it still closes the panel outright.
+  // clicking Next himself.
+  //
+  // applyToAll used to close the panel outright -- James's report: that both lost his place in a
+  // thousands-of-rows file AND stranded every row it had just fixed still pink (resolving a row
+  // doesn't clear importIssue -- only Clear Flag / hand-editing does), with no panel left open to
+  // clear them. Now it stays on the same row and instead records which rows the batch actually
+  // fixed, for the panel to offer a one-click bulk clear.
   function handleImportIssueResolve(resolution: CsvAlignmentResolution, applyToAll: boolean) {
     if (!project) return;
     const issuesToApply = applyToAll ? importLiveIssues : importCurrentIssue ? [importCurrentIssue] : [];
@@ -1990,7 +2000,15 @@ export default function App() {
     setProject({ ...project, rows: updatedRows });
     setDirty(true);
     if (applyToAll) {
-      closeImportIssuesPanel();
+      // Same "is there a single position to resolve against" test ImportIssuesPanel uses to show
+      // the buttons in the first place (resolveAlignmentIssueRow is a no-op otherwise).
+      const resolvedRowIds = issuesToApply
+        .filter((iss) => iss.descLevels.length === 1)
+        .map((iss) => project.rows[iss.rowIndex]?.id)
+        .filter((id): id is string => !!id);
+      setImportBulkClearRowIds(resolvedRowIds.length > 0 ? resolvedRowIds : null);
+    } else {
+      setImportBulkClearRowIds(null);
     }
   }
 
@@ -2000,6 +2018,20 @@ export default function App() {
     setProject({ ...project, rows: project.rows.map((r) => (r.id === rowId ? { ...r, importIssue: false } : r)) });
     setDirty(true);
     stepImportIssueRow(1);
+  }
+
+  // The bulk-clear prompt's own two actions: actually clear every row the last applyToAll resolve
+  // just fixed, or dismiss the prompt and leave those flags for individual review later.
+  function handleBulkClearFlags() {
+    if (!project || !importBulkClearRowIds) return;
+    const idsToClear = new Set(importBulkClearRowIds);
+    setProject({ ...project, rows: project.rows.map((r) => (idsToClear.has(r.id) ? { ...r, importIssue: false } : r)) });
+    setDirty(true);
+    setImportBulkClearRowIds(null);
+  }
+
+  function handleDismissBulkClear() {
+    setImportBulkClearRowIds(null);
   }
 
   // James's ask: a way to jump row to row without the panel open, given a file can have flagged
@@ -5059,6 +5091,9 @@ export default function App() {
           onSkip={() => stepImportIssueRow(1)}
           onClearFlag={handleImportIssueClearFlag}
           onClose={closeImportIssuesPanel}
+          bulkClearCount={importBulkClearRowIds?.length ?? null}
+          onBulkClearFlags={handleBulkClearFlags}
+          onDismissBulkClear={handleDismissBulkClear}
         />
       )}
 
