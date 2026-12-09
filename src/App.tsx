@@ -209,7 +209,14 @@ export default function App() {
   // / csvImportOverLimitReason) were reading as one dense paragraph -- break each sentence onto its
   // own line instead.
   function sentenceLines(text: string): ReactNode {
-    const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/);
+    // James's ask: also break on a semicolon (not just end-of-sentence punctuation followed by a
+    // capital letter) -- csvImport.ts's own list-style errors ("row 2 (...) has "_"; row 70 (...)
+    // has "_"; ...") read as one dense paragraph otherwise. A semicolon split doesn't require a
+    // following capital (list items here start lower-case, "row N ..."), but the period/!/? split
+    // still does, so a mid-sentence abbreviation or a literal "." quoted as a padding character
+    // (csvImport.ts's own error text has exactly this: `or "." is allowed`) isn't mistaken for a
+    // sentence boundary.
+    const sentences = text.split(/(?:(?<=[.!?])\s+(?=[A-Z])|(?<=;)\s+)/);
     return sentences.map((sentence, i) => (
       <Fragment key={i}>
         {i > 0 && <br />}
@@ -2796,7 +2803,7 @@ export default function App() {
       const text = await readFileAsText(file);
       const parsed = parseDiscreteCsv(text);
       if ('error' in parsed) {
-        setLoadError(parsed.error);
+        setLoadError(sentenceLines(parsed.error));
         return;
       }
       setLoadError(null);
@@ -2981,7 +2988,7 @@ export default function App() {
       const text = await readFileAsText(file);
       const parsed = parseCompositeCodeCsv(text);
       if ('error' in parsed) {
-        setLoadError(parsed.error);
+        setLoadError(sentenceLines(parsed.error));
         return;
       }
       setLoadError(null);
@@ -3027,7 +3034,7 @@ export default function App() {
       const text = await readFileAsText(file);
       const parsed = parseMultiColumnDescriptionCsv(text);
       if ('error' in parsed) {
-        setLoadError(parsed.error);
+        setLoadError(sentenceLines(parsed.error));
         return;
       }
       setLoadError(null);
@@ -3061,7 +3068,7 @@ export default function App() {
       const text = await readFileAsText(file);
       const parsed = parseFlatCodeDescriptionCsv(text);
       if ('error' in parsed) {
-        setLoadError(parsed.error);
+        setLoadError(sentenceLines(parsed.error));
         return;
       }
       setLoadError(null);
