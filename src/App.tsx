@@ -1894,11 +1894,19 @@ export default function App() {
     });
   }
 
-  // CSV import (James's ask): scrolls to and anchors ImportIssuesPanel near a flagged row's first
-  // code cell -- a stable target regardless of which column actually holds the problem, unlike
-  // jumpToAuditIssue above (which always has one specific cell in mind). No focus/outline on the
-  // cell itself: the row's own pink background (Grid.tsx's .row-import-issue) is the highlight
-  // here, so nothing needs to be added or cleaned up on the cell the way audit-target-cell is.
+  // CSV import (James's ask): scrolls the flagged row's first code cell into view, and anchors
+  // ImportIssuesPanel centered over the worksheet -- stable and predictable regardless of which
+  // column actually holds the problem, or how far down the sheet the row sits. No focus/outline
+  // on the cell itself: the row's own pink background (Grid.tsx's .row-import-issue) is the
+  // highlight here, so nothing needs to be added or cleaned up on the cell the way
+  // audit-target-cell is.
+  //
+  // James's report: anchoring next to the row's own cell (its bounding rect) sometimes landed the
+  // panel at the bottom-left corner, covering whatever was there -- in a file running to
+  // thousands of rows, a row near either edge of the viewport, or whose cell briefly isn't where
+  // scrollIntoView expects mid-scroll, is routine, not an edge case. Centering over the worksheet
+  // instead sidesteps all of that: the panel's position no longer depends on any one cell's
+  // measured rect at all.
   function jumpToImportIssueRow(rowId: string | null) {
     if (!rowId) {
       setImportReviewAnchor(null);
@@ -1906,15 +1914,15 @@ export default function App() {
     }
     requestAnimationFrame(() => {
       const input = document.getElementById(codeInputId(0, rowId)) as HTMLInputElement | null;
-      if (!input) return;
-      input.scrollIntoView({ block: 'center' });
-      nudgeBelowStickyObstructions(input);
-      const rect = input.getBoundingClientRect();
+      if (input) {
+        input.scrollIntoView({ block: 'center' });
+        nudgeBelowStickyObstructions(input);
+      }
       const panelWidth = 360;
       const panelMaxHeight = 260;
       setImportReviewAnchor({
-        top: Math.max(8, Math.min(rect.top - 10, window.innerHeight - panelMaxHeight)),
-        left: Math.min(Math.max(8, rect.right + 16), window.innerWidth - panelWidth),
+        top: Math.max(8, (window.innerHeight - panelMaxHeight) / 2),
+        left: Math.max(8, (window.innerWidth - panelWidth) / 2),
       });
     });
   }
@@ -1954,7 +1962,15 @@ export default function App() {
   // ImportIssuesPanel's own resolution buttons -- applyToAll mirrors the same choice across every
   // row still genuinely misaligned (skipping ones with no single position to resolve against,
   // same as resolveAlignmentIssueRow itself does per row); either way the flag stays (see
-  // TaxonomyRow.importIssue's own doc comment) and the walkthrough moves on to whatever's next.
+  // TaxonomyRow.importIssue's own doc comment).
+  //
+  // James's report: a single-row resolve used to jump straight to the next flagged row, giving no
+  // chance to actually see the result before moving on. Now it stays put -- importReviewRowId
+  // untouched -- so the panel re-renders the SAME row, which the live re-check (importCurrentIssue)
+  // now finds genuinely fixed; its own "no longer misaligned" message (ImportIssuesPanel) becomes
+  // the prompt to confirm (Clear Flag) or keep editing by hand, and James moves on only by
+  // clicking Next himself. applyToAll is different in kind -- a bulk action across however many
+  // rows, not one row to review -- so it still closes the panel outright.
   function handleImportIssueResolve(resolution: CsvAlignmentResolution, applyToAll: boolean) {
     if (!project) return;
     const issuesToApply = applyToAll ? importLiveIssues : importCurrentIssue ? [importCurrentIssue] : [];
@@ -1962,14 +1978,12 @@ export default function App() {
     const issueByRowId = new Map(issuesToApply.map((iss) => [project.rows[iss.rowIndex]?.id, iss]));
     const updatedRows = project.rows.map((row) => {
       const issue = issueByRowId.get(row.id);
-      return issue ? resolveAlignmentIssueRow(row, issue, resolution) : row;
+      return issue ? resolveAlignmentIssueRow(row, issue, resolution, project.settings.paddingChar) : row;
     });
     setProject({ ...project, rows: updatedRows });
     setDirty(true);
     if (applyToAll) {
       closeImportIssuesPanel();
-    } else {
-      stepImportIssueRow(1);
     }
   }
 

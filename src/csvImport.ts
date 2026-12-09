@@ -10,7 +10,6 @@
 
 import type { SuffixField, TaxonomyRow } from './types';
 import { MAX_LEVELS } from './types';
-import { isAllCaps } from './caseUtils';
 
 export interface ParsedDiscreteCsv {
   numLevels: number;
@@ -114,26 +113,35 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
     } else if (populatedDescIdxs[0] !== deepestCodeIdx) {
       const descLevel = populatedDescIdxs[0];
       const text = row.descriptions[descLevel].trim();
-      // James's report (the real Milling file, row 438): a deliberate "fill to end" sentinel --
-      // an ALL CAPS heading like "END OF INCOME" whose code then repeats a single character
-      // (e.g. "z") all the way to the last column, past its own description's level, to give a
-      // report an inclusive range up to "end of everything here" rather than stopping at a
-      // specific sibling. Not a real mismatch: every one of those extra code levels is identical
-      // to the others (a genuine deeper code would have distinct values level by level), and the
-      // description reads as a structural heading (Section 4.3), not a posting-level entry.
+      // James's report (the real Milling file): a deliberate "fill to end" sentinel -- a heading
+      // (row 438, "END OF INCOME") whose code then repeats a single letter (e.g. "z") all the way
+      // to the last column, past its own description's level, to give a report an inclusive range
+      // up to "end of everything here" rather than stopping at a specific sibling. Not a real
+      // mismatch: a genuine deeper code would have distinct values level by level, not the same
+      // letter repeated.
       //
-      // Requires at least two extra levels (not just one): a single extra code character trivially
-      // "equals itself", which caught (and wrongly exempted) James's own row 797 -- a genuine,
-      // ordinary one-level-too-deep mismatch that just happened to have one trailing digit, not a
-      // deliberate multi-level fill.
-      if (
-        deepestCodeIdx - descLevel >= 2 &&
-        isAllCaps(text) &&
-        row.codes
-          .slice(descLevel + 1, deepestCodeIdx + 1)
-          .every((c) => c !== '' && c !== '.' && c === row.codes[descLevel + 1])
-      ) {
-        return;
+      // A second family of these (rows 1835-1840) are a run of such sentinels in a row -- each
+      // needs its own distinct code to satisfy the hard ascending-sort-order rule (4.4), so only
+      // the levels UP TO the last one repeat the same filler letter ("z"); the very last level
+      // counts up through whatever letters are still free (u, v, w, x, y, z) to keep each row
+      // uniquely sortable. Their descriptions vary wildly -- ALL CAPS, Proper Case, a bare row of
+      // dashes, even plain lowercase ("for") -- a deliberate compromise on James's end for a
+      // downstream tool (GL Builder) that reads these as fixed delimiter text, so unlike the
+      // single-sentinel case above this is detected purely from the CODE's own shape, not the
+      // description's case.
+      //
+      // Requires at least two extra levels (not just one): with only one, there's no separate
+      // "body" to check for uniformity at all, so this would trivially exempt ANY single-level
+      // overhang -- which is exactly James's own row 797, a genuine, ordinary one-level-too-deep
+      // mismatch, not a deliberate fill.
+      if (deepestCodeIdx - descLevel >= 2) {
+        const tail = row.codes.slice(descLevel + 1, deepestCodeIdx + 1);
+        const body = tail.slice(0, -1);
+        const last = tail[tail.length - 1];
+        const filler = body[0];
+        if (/^[A-Za-z]$/.test(filler) && body.every((c) => c === filler) && last !== '' && last !== '.') {
+          return;
+        }
       }
       const shown = text.length > 40 ? `${text.slice(0, 40)}…` : text;
       issues.push({
@@ -161,19 +169,27 @@ export type CsvAlignmentResolution = 'keepDescriptionLevel' | 'keepCodeLevel' | 
 // option, so it's returned unchanged either way — ImportIssuesPanel leaves those for a manual fix.
 // Does NOT touch TaxonomyRow.importIssue itself (see its own doc comment in types.ts) — clearing
 // that flag is a separate, deliberate signal that a human has actually looked at this row.
-export function resolveAlignmentIssueRow(row: TaxonomyRow, issue: CsvAlignmentIssue, resolution: CsvAlignmentResolution): TaxonomyRow {
+export function resolveAlignmentIssueRow(
+  row: TaxonomyRow,
+  issue: CsvAlignmentIssue,
+  resolution: CsvAlignmentResolution,
+  paddingChar: string,
+): TaxonomyRow {
   if (resolution === 'asIs' || issue.codeLevel === null || issue.descLevels.length !== 1) return row;
   const [descLevel] = issue.descLevels;
   if (resolution === 'keepDescriptionLevel') {
-    // The description stays put; that column becomes this row's true level. Only the portion of
-    // the code PAST that level can't be trusted (it was written assuming a different, deeper
-    // level) -- blanked for manual recoding, same principle as Promote/Demote (Section 6.3).
-    // Levels up to and including the description's own are left alone: James's report (the real
-    // Milling file, row 797) was a code one level too deep ("3,5,6,1,1" where the description
-    // sat at level 4, not 5) -- this used to blank the ENTIRE code, including the three leading
-    // levels that were already correct, forcing a full manual re-type instead of fixing the one
-    // wrong digit.
-    return { ...row, codes: row.codes.map((c, idx) => (idx <= descLevel ? c : '')) };
+    // The description stays put; that column becomes this row's true level. Levels up to and
+    // including the description's own are left alone: James's report (the real Milling file, row
+    // 797) was a code one level too deep ("3,5,6,1,1" where the description sat at level 4, not
+    // 5) -- this used to blank the ENTIRE code, including the three leading levels that were
+    // already correct, forcing a full manual re-type instead of fixing the one wrong digit.
+    //
+    // James's further report (rows 1195/1196): the portion PAST the description's level isn't
+    // just untrustworthy, it's known -- an unused level at this row's true (description-matching)
+    // depth is always the taxonomy's own padding character, exactly like every other row's unused
+    // trailing levels already are. Filling it in directly, rather than leaving it blank for a
+    // manual ".", is the whole fix in cases like these -- nothing left to recode by hand.
+    return { ...row, codes: row.codes.map((c, idx) => (idx <= descLevel ? c : paddingChar)) };
   }
   // keepCodeLevel: the code's own depth is trusted instead; move the description text into the
   // column matching how deep the code goes.

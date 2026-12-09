@@ -79,7 +79,11 @@ export default function ImportIssuesPanel({ remaining, issue, anchor, onResolve,
         <p>
           {issue
             ? issue.message
-            : "This row is flagged from the CSV import but isn't structurally misaligned right now — review it, then clear the flag once you're satisfied."}
+            : // James's report: shown both right after a resolve button fixes this exact row, and
+              // when stepping onto a row someone already fixed by hand -- the old wording ("isn't
+              // structurally misaligned right now") read as if nothing had ever been wrong here,
+              // not as a prompt to actually do something about the flag still showing.
+              "This row's code and description now line up — review it, then Clear Flag, or keep editing it yourself."}
         </p>
 
         {resolvable && (
