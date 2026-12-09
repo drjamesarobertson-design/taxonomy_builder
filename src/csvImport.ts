@@ -289,6 +289,30 @@ function buildResult(
       suffixValues: suffixValueCols.map((c) => r[c] ?? ''),
       ...(noteCol !== null && (r[noteCol] ?? '').trim() !== '' ? { note: (r[noteCol] ?? '').trim() } : {}),
     }));
+
+  // James's report (the real Milling Locations file): a stray "_" in a code column was silently
+  // carried through as though it were a real code. A code column's overall classification above
+  // tolerates a small minority of odd values (mostlyMatches, not every row) -- deliberately, so
+  // one or two rows elsewhere in a file don't block the whole column being recognised -- but that
+  // same tolerance means a single invalid character slips straight through unflagged. Checked
+  // here, once, on the already-built rows, so it covers both parsing paths (headered and
+  // headerless) uniformly: only a digit, a letter, or the padding character is ever valid in a
+  // code cell (Section 4.4) -- blank is fine (not yet coded), anything else is reported and the
+  // whole import refused, same treatment as the near-miss code-column error above.
+  const invalidCodeCells = rows.flatMap((row, i) =>
+    row.codes
+      .map((v, level) => ({ level, v }))
+      .filter(({ v }) => v !== '' && !(v.length === 1 && CODE_CHARSET.has(v)))
+      .map(({ level, v }) => `${rowLabel(row.codes.concat(row.descriptions), i)}, level ${level + 1}, has "${v}"`),
+  );
+  if (invalidCodeCells.length > 0) {
+    return {
+      error:
+        `${invalidCodeCells.length} row(s) have an invalid code character — only a digit, a letter, or "." is ` +
+        `allowed: ${joinIssueList(invalidCodeCells)}. Fix these in the source file and re-import.`,
+    };
+  }
+
   const alignmentIssues = findCodeDescriptionAlignmentIssues(rows);
   return {
     numLevels,
@@ -396,6 +420,24 @@ function mostlyMatches(values: string[], predicate: (v: string) => boolean, thre
   return matches / values.length >= threshold;
 }
 
+// James's report (the real Milling Locations file): the spacer-skip loop below required a
+// column to be blank on literally EVERY row to count as part of the spacer between the code and
+// description blocks -- one single row (its very first, "SOUTH AFRICA") had one fewer blank
+// column than the rest of the file (almost certainly a one-off missing comma), which was enough
+// to stop the loop a column early for the ENTIRE file, silently shifting nearly every other
+// row's description reading by one level.
+//
+// A ratio-based "mostly blank" (mostlyMatches above) wouldn't actually fix this safely: in a deep
+// hierarchy, a column genuinely holding real description text can ALSO look "mostly blank"
+// overall, simply because only a handful of rows are shallow enough to use it (e.g. this file's
+// level-1 headings are a genuine but sparse ~8 rows out of 222 -- comfortably "mostly blank" by
+// any normal ratio, yet entirely real data, not a spacer). What actually distinguishes a genuine
+// spacer is that it has only a tiny, fixed handful of stray exceptions at most (one rare typo),
+// never dozens -- an absolute count, not a percentage.
+function mostlyBlank(values: string[], maxExceptions = 2): boolean {
+  return values.filter((v) => v !== '').length <= maxExceptions;
+}
+
 // No header at all — every row, including what would otherwise look like "row 1", is data.
 // Structure is inferred purely from the columns' own content: a run of columns that are
 // (almost always) a single character from the code charset is the code block, optionally
@@ -464,9 +506,9 @@ function parseHeaderlessCsv(table: string[][]): ParsedDiscreteCsv | { error: str
     return { error: `Detected ${numLevels} code columns, more than this tool supports (${MAX_LEVELS}).` };
   }
 
-  // Skip however many consecutive columns are blank in every row — the spacer between the
-  // code and description blocks. Different files use a different number of these (or none).
-  while (col < numCols && rows.every((r) => r[col] === '')) col++;
+  // Skip however many consecutive columns are blank in (almost) every row — the spacer between
+  // the code and description blocks. Different files use a different number of these (or none).
+  while (col < numCols && mostlyBlank(columnValues(col))) col++;
 
   if (col + numLevels > numCols) {
     return {
@@ -478,7 +520,7 @@ function parseHeaderlessCsv(table: string[][]): ParsedDiscreteCsv | { error: str
 
   // More blank filler, then anything with real content left becomes a suffix column — no
   // header to name its delimiter, so it defaults to "-".
-  while (col < numCols && rows.every((r) => r[col] === '')) col++;
+  while (col < numCols && mostlyBlank(columnValues(col))) col++;
   const suffixValueCols: number[] = [];
   while (col < numCols) {
     if (rows.some((r) => r[col] !== '')) suffixValueCols.push(col);
