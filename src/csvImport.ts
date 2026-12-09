@@ -85,6 +85,28 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
   if (rows.length === 0 || rows[0].codes.length === 0) return []; // this import shape has no code columns at all
   const issues: CsvAlignmentIssue[] = [];
   rows.forEach((row, i) => {
+    const label = `row ${i + 1}`;
+    // James's report: a hard pre-import block on an invalid code character (anything other than
+    // a digit, a letter, or the padding character, Section 4.4) undid the whole point of this
+    // step-through flow -- it refused the entire import outright, leaving nothing to work with,
+    // instead of flagging just the row(s) actually wrong and letting everything else in. Flagged
+    // the same way as any other row issue here instead: codeLevel null / descLevels empty marks
+    // it as not auto-resolvable (ImportIssuesPanel shows no resolve buttons for it, same as a
+    // "no description at all" row) -- the fix is to retype that one cell directly in the grid,
+    // which (Grid.tsx) clears the flag the moment it's edited.
+    const invalidIdx = row.codes.findIndex((c) => c !== '' && !(c.length === 1 && CODE_CHARSET.has(c)));
+    if (invalidIdx !== -1) {
+      issues.push({
+        rowIndex: i,
+        label,
+        message:
+          `${label} has an invalid code character "${row.codes[invalidIdx]}" at level ${invalidIdx + 1} — only ` +
+          `a digit, a letter, or "." is valid; fix it directly in the grid, then Clear Flag`,
+        codeLevel: null,
+        descLevels: [],
+      });
+      return;
+    }
     let deepestCodeIdx = -1;
     row.codes.forEach((c, idx) => {
       if (c !== '' && c !== '.') deepestCodeIdx = idx;
@@ -93,7 +115,6 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
     const populatedDescIdxs = row.descriptions
       .map((d, idx) => (d.trim() !== '' ? idx : -1))
       .filter((idx) => idx !== -1);
-    const label = `row ${i + 1}`;
     if (populatedDescIdxs.length === 0) {
       issues.push({
         rowIndex: i,
@@ -290,29 +311,14 @@ function buildResult(
       ...(noteCol !== null && (r[noteCol] ?? '').trim() !== '' ? { note: (r[noteCol] ?? '').trim() } : {}),
     }));
 
-  // James's report (the real Milling Locations file): a stray "_" in a code column was silently
-  // carried through as though it were a real code. A code column's overall classification above
-  // tolerates a small minority of odd values (mostlyMatches, not every row) -- deliberately, so
-  // one or two rows elsewhere in a file don't block the whole column being recognised -- but that
-  // same tolerance means a single invalid character slips straight through unflagged. Checked
-  // here, once, on the already-built rows, so it covers both parsing paths (headered and
-  // headerless) uniformly: only a digit, a letter, or the padding character is ever valid in a
-  // code cell (Section 4.4) -- blank is fine (not yet coded), anything else is reported and the
-  // whole import refused, same treatment as the near-miss code-column error above.
-  const invalidCodeCells = rows.flatMap((row, i) =>
-    row.codes
-      .map((v, level) => ({ level, v }))
-      .filter(({ v }) => v !== '' && !(v.length === 1 && CODE_CHARSET.has(v)))
-      .map(({ level, v }) => `${rowLabel(row.codes.concat(row.descriptions), i)}, level ${level + 1}, has "${v}"`),
-  );
-  if (invalidCodeCells.length > 0) {
-    return {
-      error:
-        `${invalidCodeCells.length} row(s) have an invalid code character — only a digit, a letter, or "." is ` +
-        `allowed: ${joinIssueList(invalidCodeCells)}. Fix these in the source file and re-import.`,
-    };
-  }
-
+  // James's report: a stray "_" in a code column was silently carried through as though it were
+  // a real code -- a column's overall classification above tolerates a small minority of odd
+  // values (mostlyMatches, not every row), which let an invalid character slip through unflagged.
+  // Originally a hard pre-import block here (same treatment as the near-miss code-column error
+  // above); James's follow-up report, after actually using it: that undid the whole point of the
+  // step-through import flow, refusing the entire file over a handful of bad cells instead of
+  // flagging just those rows and letting the rest in. findCodeDescriptionAlignmentIssues now
+  // checks for this itself, per row, the same way it checks for a level mismatch.
   const alignmentIssues = findCodeDescriptionAlignmentIssues(rows);
   return {
     numLevels,
