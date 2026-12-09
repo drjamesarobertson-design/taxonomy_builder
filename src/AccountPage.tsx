@@ -8,6 +8,12 @@
 // switching tiers, updating the card on file, and cancelling should all modify the existing
 // Stripe subscription in place rather than risk creating a second one, which is exactly what the
 // Portal (not a second Checkout Session) is for.
+//
+// James's follow-up (2026-12-09): opening the Portal from a size-limit message that already named
+// a specific recommended tier ("Upgrade to Enterprise...") should land straight on that tier's own
+// confirm screen, not a plain 3-way picker the subscriber has to read all over again. `targetPlanKey`
+// carries that recommendation down from wherever App.tsx's upgradeLink was clicked -- null for the
+// plain "My Account" toolbar button, which always gets the ordinary picker.
 import { useState } from 'react';
 import { startCheckout, type PaidPlanKey } from './checkout';
 import { openBillingPortal } from './billingPortal';
@@ -17,6 +23,7 @@ interface AccountPageProps {
   onClose: () => void;
   email: string;
   limits: PlanLimits | null;
+  targetPlanKey?: PaidPlanKey | null;
 }
 
 const PAID_PLAN_KEYS: PaidPlanKey[] = ['basic', 'advanced', 'enterprise'];
@@ -56,7 +63,7 @@ function featureList(limits: PlanLimits): string[] {
   return features;
 }
 
-export default function AccountPage({ onClose, email, limits }: AccountPageProps) {
+export default function AccountPage({ onClose, email, limits, targetPlanKey = null }: AccountPageProps) {
   const [upgrading, setUpgrading] = useState<PaidPlanKey | null>(null);
   const [managingSubscription, setManagingSubscription] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +82,7 @@ export default function AccountPage({ onClose, email, limits }: AccountPageProps
   async function handleManageSubscription() {
     setError(null);
     setManagingSubscription(true);
-    const { error: portalError } = await openBillingPortal();
+    const { error: portalError } = await openBillingPortal(targetPlanKey ?? undefined);
     if (portalError) {
       setError(portalError);
       setManagingSubscription(false);
