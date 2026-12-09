@@ -42,6 +42,29 @@ function adminClient(): SupabaseClient {
   return createClient(supabaseUrl, serviceRoleKey);
 }
 
+// James's report (2026-12-09), tracked down via Stripe's own webhook delivery log (the actual
+// failed event payload): every customer.subscription.updated delivery was returning 500 and
+// never actually updating plan_key -- a plan switch via the Billing Portal looked like it worked
+// on Stripe's own side (and in create-portal-session's live-Stripe-API checks, e.g.
+// buildFlowData/ensureSubscriptionSwitchingEnabled), but this app kept showing the OLD plan
+// indefinitely. Root cause: Stripe moved current_period_end off the Subscription object itself
+// and onto each of its items (subscription.items.data[0].current_period_end) in a newer API
+// version than whatever this Stripe account's webhook events are being serialized with -- this
+// account's actual webhook payload has no top-level current_period_end at all. `undefined * 1000`
+// is NaN, and `new Date(NaN).toISOString()` throws -- an uncaught exception, hence the 500 and
+// Stripe's retries all failing the same way forever. Falls back to the item-level field first,
+// then the (possibly still present, depending on API version) subscription-level one, and returns
+// null rather than throwing if genuinely neither is present -- callers then skip writing
+// current_period_end at all rather than overwriting a known-good value with nonsense.
+function resolveCurrentPeriodEnd(subscription: Stripe.Subscription): string | null {
+  const loose = subscription as unknown as {
+    current_period_end?: number;
+    items: { data: Array<{ current_period_end?: number }> };
+  };
+  const raw = loose.items.data[0]?.current_period_end ?? loose.current_period_end ?? null;
+  return raw != null ? new Date(raw * 1000).toISOString() : null;
+}
+
 async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) {
   const userId = session.metadata?.supabase_user_id;
   const planKey = session.metadata?.plan_key;
@@ -66,7 +89,7 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
   let status = 'active';
   if (subscriptionId) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-    currentPeriodEnd = new Date(subscription.current_period_end * 1000).toISOString();
+    currentPeriodEnd = resolveCurrentPeriodEnd(subscription);
     status = subscription.status;
   }
 
@@ -135,7 +158,7 @@ async function isStaleEvent(
 
 async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
   const userId = subscription.metadata?.supabase_user_id;
-  const currentPeriodEnd = new Date(subscription.current_period_end * 1000).toISOString();
+  const currentPeriodEnd = resolveCurrentPeriodEnd(subscription);
 
   const client = adminClient();
 
@@ -162,16 +185,19 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
 
   // A later period end than what's already on record means a renewal payment just succeeded --
   // reset the reminder trail so the next cycle's reminders start fresh. Any other change (a
-  // failed-payment status flip, a dashboard edit) leaves the trail as-is.
-  const isRenewal = !existing?.current_period_end || new Date(currentPeriodEnd) > new Date(existing.current_period_end);
+  // failed-payment status flip, a dashboard edit) leaves the trail as-is. currentPeriodEnd can be
+  // null if this event's Subscription genuinely carried neither field (see resolveCurrentPeriodEnd)
+  // -- never treated as a renewal in that case, and never written over a known-good value below.
+  const isRenewal =
+    currentPeriodEnd != null && (!existing?.current_period_end || new Date(currentPeriodEnd) > new Date(existing.current_period_end));
 
   const planKey = await resolvePlanKeyFromPrice(client, subscription);
 
   const update: Record<string, unknown> = {
-    current_period_end: currentPeriodEnd,
     status: subscription.status,
     stripe_subscription_id: subscription.id,
   };
+  if (currentPeriodEnd != null) update.current_period_end = currentPeriodEnd;
   if (planKey) update.plan_key = planKey;
   if (isRenewal) update.last_reminder_stage = null;
 
