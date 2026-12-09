@@ -90,7 +90,7 @@ export default function ImportIssuesPanel({ remaining, issue, anchor, onResolve,
           <>
             <div className="import-issues-options">
               <button type="button" onClick={() => onResolve('keepDescriptionLevel', applyToAll)}>
-                Keep the description&rsquo;s level, blank the code
+                Keep the description&rsquo;s level, fix the code
               </button>
               <button type="button" onClick={() => onResolve('keepCodeLevel', applyToAll)}>
                 Keep the code&rsquo;s level, move the description to match
@@ -101,7 +101,7 @@ export default function ImportIssuesPanel({ remaining, issue, anchor, onResolve,
             </div>
             <label className="import-issues-apply-all">
               <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
-              Apply this choice to every row still flagged, not just this one
+              Apply this choice to every row with the same issue, not just this one
             </label>
           </>
         )}
