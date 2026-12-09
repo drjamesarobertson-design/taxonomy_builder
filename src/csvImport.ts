@@ -86,27 +86,6 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
   const issues: CsvAlignmentIssue[] = [];
   rows.forEach((row, i) => {
     const label = `row ${i + 1}`;
-    // James's report: a hard pre-import block on an invalid code character (anything other than
-    // a digit, a letter, or the padding character, Section 4.4) undid the whole point of this
-    // step-through flow -- it refused the entire import outright, leaving nothing to work with,
-    // instead of flagging just the row(s) actually wrong and letting everything else in. Flagged
-    // the same way as any other row issue here instead: codeLevel null / descLevels empty marks
-    // it as not auto-resolvable (ImportIssuesPanel shows no resolve buttons for it, same as a
-    // "no description at all" row) -- the fix is to retype that one cell directly in the grid,
-    // which (Grid.tsx) clears the flag the moment it's edited.
-    const invalidIdx = row.codes.findIndex((c) => c !== '' && !(c.length === 1 && CODE_CHARSET.has(c)));
-    if (invalidIdx !== -1) {
-      issues.push({
-        rowIndex: i,
-        label,
-        message:
-          `${label} has an invalid code character "${row.codes[invalidIdx]}" at level ${invalidIdx + 1} — only ` +
-          `a digit, a letter, or "." is valid; fix it directly in the grid, then Clear Flag`,
-        codeLevel: null,
-        descLevels: [],
-      });
-      return;
-    }
     let deepestCodeIdx = -1;
     row.codes.forEach((c, idx) => {
       if (c !== '' && c !== '.') deepestCodeIdx = idx;
@@ -115,6 +94,39 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
     const populatedDescIdxs = row.descriptions
       .map((d, idx) => (d.trim() !== '' ? idx : -1))
       .filter((idx) => idx !== -1);
+
+    // James's report: an invalid code character (anything other than a digit, a letter, or the
+    // padding character, Section 4.4) used to always be a dead end -- flagged with no resolve
+    // button, manual retyping the only way out, even in cases where the fix is fully
+    // determinable. James's follow-up: when the row's own description sits at a shallower level
+    // and EVERY invalid character is past that level (pure overhang -- exactly the shape the
+    // mismatch branch below already fixes by padding), there's nothing to guess: it's the same
+    // "code goes deeper than its description" case, just with an invalid character sitting in
+    // the part that gets padded over either way. Falls through to that branch instead of
+    // reporting a separate, unfixable issue -- "Keep the description's level, fix the code"
+    // overwrites it along with everything else past that level. Only a genuinely unplaceable
+    // invalid character (within the row's own true depth, or no single description column to
+    // anchor against) still gets the dedicated, manual-only message below.
+    const invalidIdxs = row.codes
+      .map((c, idx) => ({ idx, c }))
+      .filter(({ c }) => c !== '' && !(c.length === 1 && CODE_CHARSET.has(c)))
+      .map(({ idx }) => idx);
+    const invalidIsFixableOverhang =
+      invalidIdxs.length > 0 && populatedDescIdxs.length === 1 && invalidIdxs.every((idx) => idx > populatedDescIdxs[0]);
+    if (invalidIdxs.length > 0 && !invalidIsFixableOverhang) {
+      const badIdx = invalidIdxs[0];
+      issues.push({
+        rowIndex: i,
+        label,
+        message:
+          `${label} has an invalid code character "${row.codes[badIdx]}" at level ${badIdx + 1} — only ` +
+          `a digit, a letter, or "." is valid; fix it directly in the grid, then Clear Flag`,
+        codeLevel: null,
+        descLevels: [],
+      });
+      return;
+    }
+
     if (populatedDescIdxs.length === 0) {
       issues.push({
         rowIndex: i,
@@ -165,12 +177,16 @@ export function findCodeDescriptionAlignmentIssues(rows: TaxonomyRow[]): CsvAlig
         }
       }
       const shown = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+      const invalidNote =
+        invalidIdxs.length > 0
+          ? ` (including an invalid character, "${row.codes[invalidIdxs[0]]}", at level ${invalidIdxs[0] + 1})`
+          : '';
       issues.push({
         rowIndex: i,
         label: `${label} ("${shown}")`,
         message:
           `${label} ("${shown}") has its code stopping at level ${deepestCodeIdx + 1} but its description ` +
-          `is in the level ${populatedDescIdxs[0] + 1} column`,
+          `is in the level ${populatedDescIdxs[0] + 1} column${invalidNote}`,
         codeLevel: deepestCodeIdx,
         descLevels: populatedDescIdxs,
       });
