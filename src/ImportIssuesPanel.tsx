@@ -15,6 +15,11 @@ interface ImportIssuesPanelProps {
   onSkip: () => void;
   onClearFlag: () => void;
   onClose: () => void;
+  /** Set right after "Apply this choice to every row with the same issue" fixes a batch -- how
+   * many rows it fixed, so this can prompt to clear their flags too. Null the rest of the time. */
+  bulkClearCount: number | null;
+  onBulkClearFlags: () => void;
+  onDismissBulkClear: () => void;
 }
 
 const DEFAULT_POSITION = { top: 88, left: 900 };
@@ -26,7 +31,19 @@ const DEFAULT_POSITION = { top: 88, left: 900 };
 // underneath it, with Previous/Next (here: Alt+Up/Down, App.tsx) to jump row to row across however
 // many thousand rows apart they are, and a per-row choice of how to resolve -- or one click to
 // apply that same choice to every row still flagged.
-export default function ImportIssuesPanel({ remaining, issue, anchor, onResolve, onPrevious, onSkip, onClearFlag, onClose }: ImportIssuesPanelProps) {
+export default function ImportIssuesPanel({
+  remaining,
+  issue,
+  anchor,
+  onResolve,
+  onPrevious,
+  onSkip,
+  onClearFlag,
+  onClose,
+  bulkClearCount,
+  onBulkClearFlags,
+  onDismissBulkClear,
+}: ImportIssuesPanelProps) {
   const [position, setPosition] = useState(DEFAULT_POSITION);
   const [applyToAll, setApplyToAll] = useState(false);
   const dragState = useRef<{ startX: number; startY: number; startTop: number; startLeft: number } | null>(null);
@@ -76,6 +93,23 @@ export default function ImportIssuesPanel({ remaining, issue, anchor, onResolve,
       </div>
       <div className="audit-panel-body">
         <p className="audit-panel-count">{remaining} row{remaining === 1 ? '' : 's'} still flagged</p>
+
+        {bulkClearCount !== null && (
+          <div className="import-issues-bulk-clear">
+            <p>
+              Fixed {bulkClearCount} row{bulkClearCount === 1 ? '' : 's'}. Clear their flag{bulkClearCount === 1 ? '' : 's'} too?
+            </p>
+            <div className="audit-panel-actions">
+              <button type="button" onClick={onBulkClearFlags}>
+                Clear {bulkClearCount === 1 ? 'Its' : 'Their'} Flags
+              </button>
+              <button type="button" onClick={onDismissBulkClear}>
+                Not Yet
+              </button>
+            </div>
+          </div>
+        )}
+
         <p>
           {issue
             ? issue.message

@@ -2910,9 +2910,18 @@ export default function Grid({
   }
 
   // Right-click "Delete Column" — the mirror of Add Column: removes the far-right code and
-  // description column pair, but only when it's genuinely unused (both cells blank in every
-  // row) — never trims real content, so this is a plain Yes/No confirm rather than a data-loss
-  // warning.
+  // description column pair. James's report (a real file, column 5): the old "genuinely
+  // unused" check treated only a literal empty string as blank for the CODE side -- but an
+  // unused code cell in this app is always the padding character (Section 4.1), never a bare
+  // empty string, so a column where every row correctly held "." (nothing real there) was
+  // refused exactly like one with genuine codes in it, with no way to proceed. Now compares
+  // against paddingChar too, and the two sides (code, description) are checked and reported
+  // separately -- his column 5 had real description text nowhere, but DID have one genuine code
+  // value (a "z" sentinel row), and the old shared, generic message ("still holds a code or
+  // description") couldn't say which. Genuinely empty on both sides still deletes with the
+  // plain, no-warning confirm as before; real content on either side now offers an explicit
+  // override (what's actually there, how many rows) rather than an unconditional block --
+  // deleting is still the user's call, just an informed one.
   function handleDeleteColumnClick() {
     if (!contextMenu) return;
     setContextMenu(null);
@@ -2921,28 +2930,47 @@ export default function Grid({
       return;
     }
     const lastLevel = numLevels - 1;
-    const isBlank = rows.every(
-      (row) => !(row.codes[lastLevel] ?? '') && !(row.descriptions[lastLevel] ?? '').trim(),
-    );
-    if (!isBlank) {
-      showValidationError(`Column ${numLevels} still holds a code or description — clear it first.`);
+    const commitDelete = () => {
+      const newNumLevels = numLevels - 1;
+      const newRows = rows.map((row) => ({
+        ...row,
+        codes: row.codes.slice(0, newNumLevels),
+        descriptions: row.descriptions.slice(0, newNumLevels),
+      }));
+      onSettingsAndRowsChange(
+        { ...settings, numLevels: newNumLevels, delimiterPositions: delimiterPositions.filter((p) => p < newNumLevels) },
+        newRows,
+      );
+    };
+
+    const codeRowCount = rows.filter((row) => {
+      const c = row.codes[lastLevel] ?? '';
+      return c !== '' && c !== paddingChar;
+    }).length;
+    const descRowCount = rows.filter((row) => (row.descriptions[lastLevel] ?? '').trim() !== '').length;
+
+    if (codeRowCount === 0 && descRowCount === 0) {
+      setConfirmDialog({
+        message: 'Delete the last code and description column?',
+        confirmLabel: 'Yes',
+        onConfirm: commitDelete,
+      });
       return;
     }
+
+    const parts: string[] = [];
+    if (codeRowCount > 0) {
+      parts.push(`a real code (not just "${paddingChar}") in ${codeRowCount} row${codeRowCount === 1 ? '' : 's'}`);
+    }
+    if (descRowCount > 0) {
+      parts.push(`description text in ${descRowCount} row${descRowCount === 1 ? '' : 's'}`);
+    }
     setConfirmDialog({
-      message: 'Delete the last code and description column?',
-      confirmLabel: 'Yes',
-      onConfirm: () => {
-        const newNumLevels = numLevels - 1;
-        const newRows = rows.map((row) => ({
-          ...row,
-          codes: row.codes.slice(0, newNumLevels),
-          descriptions: row.descriptions.slice(0, newNumLevels),
-        }));
-        onSettingsAndRowsChange(
-          { ...settings, numLevels: newNumLevels, delimiterPositions: delimiterPositions.filter((p) => p < newNumLevels) },
-          newRows,
-        );
-      },
+      message: `Column ${numLevels} still holds ${parts.join(' and ')} — deleting it will permanently remove ${parts.length > 1 ? 'these' : 'that'}. Delete anyway?`,
+      confirmLabel: 'Delete Anyway',
+      cancelLabel: 'Cancel',
+      defaultToCancel: true,
+      onConfirm: commitDelete,
     });
   }
 
