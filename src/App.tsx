@@ -3764,6 +3764,28 @@ export default function App() {
                 </button>
               </Tooltip>
             )}
+            {planLimits && (
+              // James's ask (2026-12-09): a standing "what plan am I actually on" display, so an
+              // upgrade (or downgrade) taking effect is visible without opening My Account first --
+              // especially useful mid-test, switching plans in Stripe in another tab/window.
+              // Re-fetches on click (same fetchPlanLimits() the sign-in effect above already uses)
+              // so the badge, and the My Account page it opens, both show the latest plan rather
+              // than whatever was loaded at sign-in -- deliberately just a manual refresh-on-click,
+              // not a background poll (same "simpler, no polling" choice made for CSV import).
+              <button
+                type="button"
+                className="toolbar-alt account-level-badge"
+                onClick={() => {
+                  fetchPlanLimits()
+                    .then(setPlanLimits)
+                    .catch((err) => console.error('fetchPlanLimits failed:', err));
+                  setAccountPageTargetPlan(null);
+                  setShowAccountPage(true);
+                }}
+              >
+                Plan: {planLimits.displayName}
+              </button>
+            )}
             <Tooltip field="btnMyAccount" helpText={helpText}>
               <button
                 type="button"
