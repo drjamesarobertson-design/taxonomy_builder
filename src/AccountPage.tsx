@@ -14,6 +14,11 @@
 // confirm screen, not a plain 3-way picker the subscriber has to read all over again. `targetPlanKey`
 // carries that recommendation down from wherever App.tsx's upgradeLink was clicked -- null for the
 // plain "My Account" toolbar button, which always gets the ordinary picker.
+//
+// James's refinement, once the above was confirmed working: the button itself still read the
+// generic "Manage Subscription" even when it was about to open one specific tier's confirm
+// screen -- now names that tier instead ("Upgrade to Enterprise (via Stripe)"), same wording style
+// as the free-tier upgrade buttons below.
 import { useState } from 'react';
 import { startCheckout, type PaidPlanKey } from './checkout';
 import { openBillingPortal } from './billingPortal';
@@ -141,7 +146,11 @@ export default function AccountPage({ onClose, email, limits, targetPlanKey = nu
 
             {isPaid ? (
               <button type="button" onClick={handleManageSubscription} disabled={managingSubscription}>
-                {managingSubscription ? 'Opening Stripe…' : 'Manage Subscription (via Stripe)'}
+                {managingSubscription
+                  ? 'Opening Stripe…'
+                  : targetPlanKey
+                    ? `Upgrade to ${PAID_PLAN_LABELS[targetPlanKey]} (via Stripe)`
+                    : 'Manage Subscription (via Stripe)'}
               </button>
             ) : (
               <>
