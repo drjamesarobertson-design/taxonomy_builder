@@ -173,13 +173,30 @@ export default function App() {
   // upgrade, not just say "upgrade for more" and leave the user to go find My Account themselves.
   // `onBeforeNavigate` closes whatever dialog/alert is currently showing this link -- different at
   // each call site -- before My Account opens on top of it, rather than stacking two overlays.
-  function upgradeLink(onBeforeNavigate: () => void) {
+  //
+  // James's follow-up, once a Billing Portal switch-plan screen was working at all (2026-12-09):
+  // land on the specific tier the message already recommended, not a plain 3-way picker the
+  // subscriber then has to read again themselves. `recommendedTier` is only ever the one some
+  // call sites already compute from the file/taxonomy's actual size (cheapestTierFor) -- narrowed
+  // to a PaidPlanKey since 'free'/'beta' are never a real upgrade target; call sites with no size
+  // in play (the Library-entries cap, the locked-taxonomies cap) simply omit it, same picker as
+  // before. AccountPage reads it back off accountPageTargetPlan to ask the portal for that specific
+  // plan's confirm screen (create-portal-session's own subscription_update_confirm flow).
+  function recommendedPlanKey(tier: PlanSizeLimits | null): PaidPlanKey | null {
+    if (!tier) return null;
+    return tier.planKey === 'basic' || tier.planKey === 'advanced' || tier.planKey === 'enterprise'
+      ? tier.planKey
+      : null;
+  }
+
+  function upgradeLink(onBeforeNavigate: () => void, recommendedTier: PlanSizeLimits | null = null) {
     return (
       <button
         type="button"
         className="inline-upgrade-link"
         onClick={() => {
           onBeforeNavigate();
+          setAccountPageTargetPlan(recommendedPlanKey(recommendedTier));
           setShowAccountPage(true);
         }}
       >
@@ -633,6 +650,9 @@ export default function App() {
   // menuTooltip.tsx) and the setup screens' own "?" HelpIcon.
   const [showHelpPage, setShowHelpPage] = useState(false);
   const [showAccountPage, setShowAccountPage] = useState(false);
+  // Set only by upgradeLink's own recommended-tier argument -- null for the plain "My Account"
+  // toolbar button, so that one always shows the ordinary 3-way picker.
+  const [accountPageTargetPlan, setAccountPageTargetPlan] = useState<PaidPlanKey | null>(null);
 
   // Lock Taxonomy menu (James's ask): the plain "Lock Taxonomy" button becomes a small dropdown
   // once a taxonomy exists — item (a) is the original lock action unchanged; items (b)-(f) only
@@ -1383,7 +1403,10 @@ export default function App() {
             opened.settings.readOnlyReason ?? 'This sample exceeds your current plan’s limit. Read-only for study purposes.',
           )}
           <br />
-          {upgradeLink(() => setAppAlertMessage(null))}
+          {upgradeLink(
+            () => setAppAlertMessage(null),
+            cheapestTierFor(allPlanTiers, opened.settings.numLevels, opened.rows.length),
+          )}
         </>,
       );
     }
@@ -2812,7 +2835,10 @@ export default function App() {
         <>
           {sentenceLines(newProject.settings.readOnlyReason!)}
           <br />
-          {upgradeLink(() => setAppAlertMessage(null))}
+          {upgradeLink(
+            () => setAppAlertMessage(null),
+            cheapestTierFor(allPlanTiers, newProject.settings.numLevels, newProject.rows.length),
+          )}
         </>,
       );
     } else {
@@ -3658,7 +3684,14 @@ export default function App() {
               </Tooltip>
             )}
             <Tooltip field="btnMyAccount" helpText={helpText}>
-              <button type="button" className="toolbar-alt" onClick={() => setShowAccountPage(true)}>
+              <button
+                type="button"
+                className="toolbar-alt"
+                onClick={() => {
+                  setAccountPageTargetPlan(null);
+                  setShowAccountPage(true);
+                }}
+              >
                 My Account
               </button>
             </Tooltip>
@@ -4003,7 +4036,15 @@ export default function App() {
         />
       )}
       {showAccountPage && authedEmail && (
-        <AccountPage onClose={() => setShowAccountPage(false)} email={authedEmail} limits={planLimits} />
+        <AccountPage
+          onClose={() => {
+            setShowAccountPage(false);
+            setAccountPageTargetPlan(null);
+          }}
+          email={authedEmail}
+          limits={planLimits}
+          targetPlanKey={accountPageTargetPlan}
+        />
       )}
 
       {hddSubfolderPrompt && (

@@ -41,6 +41,17 @@
 // passed below whenever this account's own Stripe subscription ID is on file (every paid account
 // should have one, via the webhook -- see supabase/0011_create_subscriptions.sql), falling back to
 // the plain Overview-first behaviour on the (should-never-happen) chance it's missing.
+//
+// James's next follow-up (2026-12-09): "Is it possible to access that screen with the appropriate
+// upgrade panel in focus?" -- i.e. when the caller already named one specific recommended tier
+// (a size-limit message's own "Upgrade to Enterprise..."), land straight on THAT tier's own confirm
+// screen, not the plain 3-way picker the subscriber then has to read again themselves. The request
+// body may carry an optional plan_key (src/billingPortal.ts -> src/AccountPage.tsx's own
+// targetPlanKey, set only when App.tsx's upgradeLink was given a specific recommended tier);
+// buildFlowData resolves it to Stripe's `subscription_update_confirm` flow, which needs the
+// *current* subscription item's ID (fetched fresh from Stripe, not stored anywhere of ours) paired
+// with the *target* Price ID. Falls back to the plain switch-plan picker (subscription_update) on
+// any failure to resolve that, or when no plan_key was given at all -- same as before this change.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Stripe from 'npm:stripe@17.5.0';
@@ -50,6 +61,42 @@ const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, {
 });
 
 const PAID_PLAN_KEYS = ['basic', 'advanced', 'enterprise'];
+
+async function buildFlowData(
+  adminClient: ReturnType<typeof createClient>,
+  subscriptionId: string,
+  requestedPlanKey: string | null,
+) {
+  if (requestedPlanKey && PAID_PLAN_KEYS.includes(requestedPlanKey)) {
+    try {
+      const { data: plan } = await adminClient
+        .from('subscription_plans')
+        .select('stripe_price_id_monthly')
+        .eq('plan_key', requestedPlanKey)
+        .single();
+      const targetPriceId = plan?.stripe_price_id_monthly as string | undefined;
+      if (targetPriceId) {
+        const sub = await stripe.subscriptions.retrieve(subscriptionId);
+        const currentItem = sub.items.data[0];
+        if (currentItem && currentItem.price.id !== targetPriceId) {
+          return {
+            type: 'subscription_update_confirm',
+            subscription_update_confirm: {
+              subscription: subscriptionId,
+              items: [{ id: currentItem.id, price: targetPriceId, quantity: currentItem.quantity ?? 1 }],
+            },
+          };
+        }
+      }
+    } catch (err) {
+      console.error('buildFlowData subscription_update_confirm error:', err);
+    }
+  }
+  return {
+    type: 'subscription_update',
+    subscription_update: { subscription: subscriptionId },
+  };
+}
 
 async function ensureSubscriptionSwitchingEnabled(
   adminClient: ReturnType<typeof createClient>,
@@ -106,6 +153,9 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const body = await req.json().catch(() => ({}));
+    const requestedPlanKey = typeof body?.plan_key === 'string' ? body.plan_key : null;
+
     const authHeader = req.headers.get('Authorization');
     if (!authHeader) return jsonResponse({ error: 'Not signed in.' }, 401);
 
@@ -147,17 +197,12 @@ Deno.serve(async (req) => {
       console.error('ensureSubscriptionSwitchingEnabled error:', ensureErr);
     }
 
+    const flowData = subscriptionId ? await buildFlowData(adminClient, subscriptionId, requestedPlanKey) : undefined;
+
     const portalSession = await stripe.billingPortal.sessions.create({
       customer: customerId,
       return_url: APP_URL,
-      ...(subscriptionId
-        ? {
-            flow_data: {
-              type: 'subscription_update',
-              subscription_update: { subscription: subscriptionId },
-            },
-          }
-        : {}),
+      ...(flowData ? { flow_data: flowData } : {}),
     });
 
     return jsonResponse({ url: portalSession.url });
