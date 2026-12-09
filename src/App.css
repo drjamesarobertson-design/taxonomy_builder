@@ -2132,6 +2132,23 @@ body.app-dark-theme .taxonomy-meta .purpose {
    with white text so it reads as "the" answer without needing to read every label. Both
    selectors cover the two shapes a dialog's buttons come in: grouped together in
    .confirm-dialog-actions, or (a single-button notice) sitting directly in .validation-dialog. */
+/* Delete Column's non-blank warning (James's ask): naming a count didn't say which rows --
+   this steps through them one at a time, scrolled into view behind the dimmed dialog, without
+   closing it. */
+.confirm-dialog-review {
+  background: #f5f5f5;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.confirm-dialog-review p {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  color: #444;
+}
+
 .confirm-dialog-actions button:last-of-type,
 .validation-dialog > button:last-of-type {
   background: #1a56db;

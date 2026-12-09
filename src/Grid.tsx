@@ -363,7 +363,14 @@ export default function Grid({
      * correct rather than either abandoning the edit or deliberately breaking the rule. */
     suggestLabel?: string;
     onSuggest?: () => void;
+    /** James's ask (Delete Column's non-blank warning): naming how many rows still hold real
+     * content didn't say WHICH rows -- this lets the dialog step through them (Next Row, see
+     * reviewStep below) without closing, so the user can actually look before deciding. */
+    reviewRowIds?: string[];
   } | null>(null);
+  // Which of confirmDialog.reviewRowIds is currently focused/scrolled-to -- reset to 0 whenever
+  // a new confirmDialog with reviewRowIds opens (see handleDeleteColumnClick).
+  const [reviewStep, setReviewStep] = useState(0);
   // Right-click "Width of Col 1…" (James's ask, column 1 only): lets an existing taxonomy's
   // Column 1 code width be changed after the fact — previously settable only once, at creation,
   // via the Simple Taxonomy wizard's own 1-5 dropdown. This one runs 1-10 and works on any
@@ -1848,7 +1855,13 @@ export default function Grid({
       while (i >= 0 && i < rows.length && !(rows[i].descriptions[level] ?? '').trim()) {
         i += dir;
       }
-      if (i >= 0 && i < rows.length) focusCell('desc', level, i);
+      // James's report: a column with NO non-blank cell anywhere (a genuinely unused level)
+      // read as "Ctrl+Up/Down doesn't work" -- the loop above ran off the end without ever
+      // finding one, so focus never moved at all. Excel's own behaviour when there's nothing
+      // to land on is to jump to the edge of the sheet instead of doing nothing -- same here:
+      // land on the top/bottom row rather than silently refusing to move.
+      const target = i < 0 ? 0 : i >= rows.length ? rows.length - 1 : i;
+      if (target !== rowIndex) focusCell('desc', level, target);
       return;
     }
 
@@ -2943,11 +2956,13 @@ export default function Grid({
       );
     };
 
-    const codeRowCount = rows.filter((row) => {
+    const rowHasRealCode = (row: TaxonomyRow) => {
       const c = row.codes[lastLevel] ?? '';
       return c !== '' && c !== paddingChar;
-    }).length;
-    const descRowCount = rows.filter((row) => (row.descriptions[lastLevel] ?? '').trim() !== '').length;
+    };
+    const rowHasRealDesc = (row: TaxonomyRow) => (row.descriptions[lastLevel] ?? '').trim() !== '';
+    const codeRowCount = rows.filter(rowHasRealCode).length;
+    const descRowCount = rows.filter(rowHasRealDesc).length;
 
     if (codeRowCount === 0 && descRowCount === 0) {
       setConfirmDialog({
@@ -2965,13 +2980,32 @@ export default function Grid({
     if (descRowCount > 0) {
       parts.push(`description text in ${descRowCount} row${descRowCount === 1 ? '' : 's'}`);
     }
+    const reviewRowIds = rows.filter((row) => rowHasRealCode(row) || rowHasRealDesc(row)).map((row) => row.id);
+    setReviewStep(0);
+    if (reviewRowIds.length > 0) {
+      requestAnimationFrame(() => focusDeleteColumnReviewRow(reviewRowIds[0]));
+    }
     setConfirmDialog({
       message: `Column ${numLevels} still holds ${parts.join(' and ')} — deleting it will permanently remove ${parts.length > 1 ? 'these' : 'that'}. Delete anyway?`,
       confirmLabel: 'Delete Anyway',
       cancelLabel: 'Cancel',
       defaultToCancel: true,
       onConfirm: commitDelete,
+      reviewRowIds,
     });
+  }
+
+  // Scrolls/focuses the given row's code or description cell in the column Delete Column is
+  // about to remove, so its own non-blank confirm dialog's "Next Row" can actually show which
+  // row it means, one at a time, rather than just naming a count.
+  function focusDeleteColumnReviewRow(rowId: string) {
+    const lastLevel = numLevels - 1;
+    const idx = rows.findIndex((r) => r.id === rowId);
+    if (idx === -1) return;
+    const row = rows[idx];
+    const code = row.codes[lastLevel] ?? '';
+    const hasRealCode = code !== '' && code !== paddingChar;
+    focusCell(hasRealCode ? 'code' : 'desc', lastLevel, idx);
   }
 
   // Right-click "Width of Col 1…" — column 1 only, per James's ask: opens a 1-10 picker,
@@ -4250,6 +4284,24 @@ export default function Grid({
             }}
           >
             <p>{confirmDialog.message}</p>
+            {confirmDialog.reviewRowIds && confirmDialog.reviewRowIds.length > 0 && (
+              <div className="confirm-dialog-review">
+                <p>
+                  Row {reviewStep + 1} of {confirmDialog.reviewRowIds.length} — scrolled into view behind this dialog.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ids = confirmDialog.reviewRowIds!;
+                    const next = (reviewStep + 1) % ids.length;
+                    setReviewStep(next);
+                    focusDeleteColumnReviewRow(ids[next]);
+                  }}
+                >
+                  Next Row
+                </button>
+              </div>
+            )}
             <div className="confirm-dialog-actions">
               {(() => {
                 const cancelButton = (
