@@ -3798,11 +3798,6 @@ export default function App() {
                 My Account
               </button>
             </Tooltip>
-            <Tooltip field="btnLogOut" helpText={helpText}>
-              <button type="button" className="toolbar-alt" onClick={handleLogOut} title={`Signed in as ${authedEmail}`}>
-                Log Out
-              </button>
-            </Tooltip>
             {project && (
               <Tooltip field="btnFullScreen" helpText={helpText}>
                 <button type="button" className="toolbar-alt" onClick={() => setShowWorksheetChrome((v) => !v)}>
@@ -3841,6 +3836,14 @@ export default function App() {
             <Tooltip field="btnHelp" helpText={helpText}>
               <button type="button" className="toolbar-alt" onClick={() => setShowHelpPage(true)}>
                 Help
+              </button>
+            </Tooltip>
+            {/* James's ask (2026-12-09): Log Out stays the very last toolbar item, after Help --
+                moved here (was right after My Account) so it stays last regardless of whatever
+                else gets added to the toolbar in between. */}
+            <Tooltip field="btnLogOut" helpText={helpText}>
+              <button type="button" className="toolbar-alt" onClick={handleLogOut} title={`Signed in as ${authedEmail}`}>
+                Log Out
               </button>
             </Tooltip>
             <input
