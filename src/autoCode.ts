@@ -22,7 +22,7 @@
 // rather than reimplemented, run automatically as part of the one action.
 
 import type { CodeRestriction, TaxonomyRow } from './types';
-import { fillCodesDown, isOtherOrMiscellaneousLabel, maxLevelUsed, padCodes } from './guidance';
+import { fillCodesDown, isEndOfLabel, isOtherOrMiscellaneousLabel, maxLevelUsed, padCodes } from './guidance';
 
 // The dropdown James originally asked for named every code type up front so it wouldn't need
 // rebuilding later, even though only the first was actually implemented at the time
@@ -479,6 +479,14 @@ export function autoCodeAlphaNumeric(
   }
   result = fillCodesDown(result);
   result = padCodes(result, paddingChar);
+  // James's ask: an "END OF X" row (any taxonomy) is a fixed sentinel, not a real sibling to
+  // gap-code -- its whole code, own level included, should read as "z"s, overriding whatever
+  // the ordinary per-level assignment and padding above just gave it.
+  result = result.map((row) => {
+    const level = levelOf(row);
+    if (level === -1 || !isEndOfLabel(row.descriptions[level] ?? '')) return row;
+    return { ...row, codes: row.codes.map(() => 'z') };
+  });
   return result;
 }
 
