@@ -935,31 +935,60 @@ export function buildSeparatedCsv(
 export function parseMultiColumnDescriptionCsv(text: string): ParsedDiscreteCsv | { error: string } {
   const table = parseCsvTable(text);
   if (table.length === 0) return { error: 'This file is empty.' };
-  const numCols = Math.max(...table.map((r) => r.length));
-  if (numCols > MAX_LEVELS) {
-    return { error: `This file has ${numCols} columns, more than this tool supports (${MAX_LEVELS}).` };
+  const rawNumCols = Math.max(...table.map((r) => r.length));
+  const paddedRows = table
+    .map((r) => Array.from({ length: rawNumCols }, (_, i) => r[i] ?? ''))
+    .filter((r) => r.some((v) => v.trim() !== '')); // a blank line -- skip rather than error
+  if (paddedRows.length === 0) return { error: 'No data rows found in this file.' };
+
+  // Skip any columns that are blank in EVERY row before the real level block starts -- e.g. a
+  // file built by blanking out this app's own code columns while keeping their position, same
+  // "skip blank filler" reasoning as parseHeaderlessCsv's own spacer skip.
+  let startCol = 0;
+  while (startCol < rawNumCols && paddedRows.every((r) => r[startCol].trim() === '')) startCol++;
+  const rows = paddedRows.map((r) => r.slice(startCol));
+  const numCols = rawNumCols - startCol;
+
+  // Each row's own hierarchy level is its FIRST (leftmost) populated column -- the position
+  // encodes the level, same convention as every other shape here. Used to reject outright the
+  // moment any OTHER column on the same row held anything at all ("more than one populated
+  // column"); James's real files append a trailing suffix value the same way the ERP Doctor
+  // Delimited Format does (a short per-row code after the description, e.g. a GL account
+  // suffix), so that's handled the same way here now instead: the deepest level actually used
+  // anywhere in the file sets numLevels, and anything genuinely further right becomes a suffix
+  // column, same "skip blank filler, keep what's left" rule as parseHeaderlessCsv.
+  const firstPopulatedCols = rows.map((r) => r.findIndex((v) => v.trim() !== ''));
+  const numLevels = Math.max(...firstPopulatedCols) + 1;
+  if (numLevels > MAX_LEVELS) {
+    return { error: `Detected ${numLevels} levels, more than this tool supports (${MAX_LEVELS}).` };
   }
 
-  const dataRows: string[][] = [];
-  for (let i = 0; i < table.length; i++) {
-    const row = table[i];
-    const populated: number[] = [];
-    for (let c = 0; c < numCols; c++) {
-      if ((row[c] ?? '').trim() !== '') populated.push(c);
-    }
-    if (populated.length === 0) continue; // a blank line -- skip rather than error
-    if (populated.length > 1) {
-      return {
-        error: `Row ${i + 1} has more than one populated column (expected exactly one per row, at the position matching its level in the hierarchy) — this doesn't look like a Multi-Column Description Table Without Code file.`,
-      };
-    }
-    dataRows.push(row);
+  const tooManyLevels: string[] = [];
+  rows.forEach((r, i) => {
+    const populatedInLevels = r.slice(0, numLevels).filter((v) => v.trim() !== '').length;
+    if (populatedInLevels > 1) tooManyLevels.push(rowLabel(r, i));
+  });
+  if (tooManyLevels.length > 0) {
+    return {
+      error:
+        `${tooManyLevels.length} row(s) have more than one populated column within the hierarchy's ${numLevels} ` +
+        `levels (expected exactly one per row, at the position matching its level): ${joinIssueList(tooManyLevels)} ` +
+        `— this doesn't look like a Multi-Column Description Table Without Code file.`,
+    };
   }
-  if (dataRows.length === 0) return { error: 'No data rows found in this file.' };
 
-  const numLevels = numCols;
+  const columnValues = (c: number) => rows.map((r) => r[c]);
+  let col = numLevels;
+  while (col < numCols && mostlyBlank(columnValues(col))) col++;
+  const suffixValueCols: number[] = [];
+  while (col < numCols) {
+    if (rows.some((r) => r[col] !== '')) suffixValueCols.push(col);
+    col++;
+  }
+  const suffixDelimiterChars = suffixValueCols.map(() => '-');
+
   const descCols = Array.from({ length: numLevels }, (_, i) => i);
-  return buildResult(dataRows, numLevels, [], descCols, [], '-', [], []);
+  return buildResult(rows, numLevels, [], descCols, [], '-', suffixValueCols, suffixDelimiterChars);
 }
 
 // The widest a multi-character column-1 code can be -- matches the Grid's own "Width of Col 1…"
