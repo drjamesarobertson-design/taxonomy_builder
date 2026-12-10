@@ -460,6 +460,48 @@ function mostlyBlank(values: string[], maxExceptions = 2): boolean {
   return values.filter((v) => v !== '').length <= maxExceptions;
 }
 
+// Shared by parseMultiColumnDescriptionCsv and parseHeaderlessCsv's own blank-code fallback
+// (below): once there's no code block left to anchor on (none at all, or every code cell is
+// genuinely blank), a row's own hierarchy level is read off the POSITION of its one populated
+// column instead -- the deepest level actually used anywhere in `rows` sets numLevels, and
+// anything genuinely further right, after skipping blank filler, is a trailing suffix column
+// (same convention the code-column path already uses). `rows` must already be sliced to start
+// at the real level-1 column (no leading all-blank columns) and padded to `numCols` width.
+function detectPositionalDescriptionBlock(
+  rows: string[][],
+  numCols: number,
+): { numLevels: number; suffixValueCols: number[] } | { error: string } {
+  const firstPopulatedCols = rows.map((r) => r.findIndex((v) => v.trim() !== ''));
+  const numLevels = Math.max(...firstPopulatedCols) + 1;
+  if (numLevels <= 0) return { error: 'No data rows found in this file.' };
+  if (numLevels > MAX_LEVELS) {
+    return { error: `Detected ${numLevels} levels, more than this tool supports (${MAX_LEVELS}).` };
+  }
+
+  const tooManyLevels: string[] = [];
+  rows.forEach((r, i) => {
+    const populatedInLevels = r.slice(0, numLevels).filter((v) => v.trim() !== '').length;
+    if (populatedInLevels > 1) tooManyLevels.push(rowLabel(r, i));
+  });
+  if (tooManyLevels.length > 0) {
+    return {
+      error:
+        `${tooManyLevels.length} row(s) have more than one populated column within the hierarchy's ${numLevels} ` +
+        `levels (expected exactly one per row, at the position matching its level): ${joinIssueList(tooManyLevels)}.`,
+    };
+  }
+
+  const columnValues = (c: number) => rows.map((r) => r[c]);
+  let col = numLevels;
+  while (col < numCols && mostlyBlank(columnValues(col))) col++;
+  const suffixValueCols: number[] = [];
+  while (col < numCols) {
+    if (rows.some((r) => r[col] !== '')) suffixValueCols.push(col);
+    col++;
+  }
+  return { numLevels, suffixValueCols };
+}
+
 // No header at all — every row, including what would otherwise look like "row 1", is data.
 // Structure is inferred purely from the columns' own content: a run of columns that are
 // (almost always) a single character from the code charset is the code block, optionally
@@ -519,6 +561,23 @@ function parseHeaderlessCsv(table: string[][]): ParsedDiscreteCsv | { error: str
   }
   const numLevels = codeCols.length;
   if (numLevels === 0) {
+    // James's ask: a file whose code columns were cleared in place (blanked, not removed, so
+    // he can recode them by hand) rather than genuinely never having had any -- there's no code
+    // character left anywhere to anchor a code block on, so this falls back to reading the
+    // description block positionally instead (same rule parseMultiColumnDescriptionCsv uses: a
+    // row's own level is the position of its one populated column), and gives back that many
+    // BLANK code columns (buildResult's own codeCols:[] behaviour) rather than losing the code
+    // columns entirely or refusing the file outright.
+    let blankStartCol = 0;
+    while (blankStartCol < numCols && rows.every((r) => r[blankStartCol].trim() === '')) blankStartCol++;
+    const descRegionRows = rows.map((r) => r.slice(blankStartCol));
+    const fallback = detectPositionalDescriptionBlock(descRegionRows, numCols - blankStartCol);
+    if (!('error' in fallback)) {
+      const descCols = Array.from({ length: fallback.numLevels }, (_, i) => blankStartCol + i);
+      const suffixValueCols = fallback.suffixValueCols.map((c) => blankStartCol + c);
+      const suffixDelimiterChars = suffixValueCols.map(() => '-');
+      return buildResult(rows, fallback.numLevels, [], descCols, [], '-', suffixValueCols, suffixDelimiterChars);
+    }
     return {
       error:
         'Could not find any code columns (a run of columns each holding a single "." or code character) — this doesn\'t look like a taxonomy in code-columns/description-columns format.',
@@ -950,41 +1009,15 @@ export function parseMultiColumnDescriptionCsv(text: string): ParsedDiscreteCsv 
   const numCols = rawNumCols - startCol;
 
   // Each row's own hierarchy level is its FIRST (leftmost) populated column -- the position
-  // encodes the level, same convention as every other shape here. Used to reject outright the
-  // moment any OTHER column on the same row held anything at all ("more than one populated
-  // column"); James's real files append a trailing suffix value the same way the ERP Doctor
-  // Delimited Format does (a short per-row code after the description, e.g. a GL account
-  // suffix), so that's handled the same way here now instead: the deepest level actually used
-  // anywhere in the file sets numLevels, and anything genuinely further right becomes a suffix
-  // column, same "skip blank filler, keep what's left" rule as parseHeaderlessCsv.
-  const firstPopulatedCols = rows.map((r) => r.findIndex((v) => v.trim() !== ''));
-  const numLevels = Math.max(...firstPopulatedCols) + 1;
-  if (numLevels > MAX_LEVELS) {
-    return { error: `Detected ${numLevels} levels, more than this tool supports (${MAX_LEVELS}).` };
+  // encodes the level, same convention as every other shape here. James's real files append a
+  // trailing suffix value the same way the ERP Doctor Delimited Format does (a short per-row
+  // code after the description, e.g. a GL account suffix), so that's handled the same way here:
+  // see detectPositionalDescriptionBlock.
+  const detected = detectPositionalDescriptionBlock(rows, numCols);
+  if ('error' in detected) {
+    return { error: `${detected.error} — this doesn't look like a Multi-Column Description Table Without Code file.` };
   }
-
-  const tooManyLevels: string[] = [];
-  rows.forEach((r, i) => {
-    const populatedInLevels = r.slice(0, numLevels).filter((v) => v.trim() !== '').length;
-    if (populatedInLevels > 1) tooManyLevels.push(rowLabel(r, i));
-  });
-  if (tooManyLevels.length > 0) {
-    return {
-      error:
-        `${tooManyLevels.length} row(s) have more than one populated column within the hierarchy's ${numLevels} ` +
-        `levels (expected exactly one per row, at the position matching its level): ${joinIssueList(tooManyLevels)} ` +
-        `— this doesn't look like a Multi-Column Description Table Without Code file.`,
-    };
-  }
-
-  const columnValues = (c: number) => rows.map((r) => r[c]);
-  let col = numLevels;
-  while (col < numCols && mostlyBlank(columnValues(col))) col++;
-  const suffixValueCols: number[] = [];
-  while (col < numCols) {
-    if (rows.some((r) => r[col] !== '')) suffixValueCols.push(col);
-    col++;
-  }
+  const { numLevels, suffixValueCols } = detected;
   const suffixDelimiterChars = suffixValueCols.map(() => '-');
 
   const descCols = Array.from({ length: numLevels }, (_, i) => i);
