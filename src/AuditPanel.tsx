@@ -41,6 +41,10 @@ interface AuditPanelProps {
   onAccept: () => void;
   onExit: () => void;
   onResume: () => void;
+  /** James's ask, carrying over the Import Issues panel's own Previous: steps back to re-look
+   * at an earlier row in this run. Disabled on the very first row (currentIndex <= 1) — there's
+   * nothing before it to look at. */
+  onPrevious: () => void;
   /** Only rendered for a clean result reached from the standalone Audit Taxonomy button —
    * Lock/Export-triggered audits handle their own "what next" step once clean (App.tsx). */
   onLockFromClean: () => void;
@@ -67,6 +71,7 @@ export default function AuditPanel({
   onAccept,
   onExit,
   onResume,
+  onPrevious,
   onLockFromClean,
   onExportCsvFromClean,
   helpText,
@@ -161,6 +166,11 @@ export default function AuditPanel({
               <Tooltip field="btnAuditExit" helpText={helpText}>
                 <button type="button" onClick={onExit}>
                   Exit Audit
+                </button>
+              </Tooltip>
+              <Tooltip field="btnAuditPrevious" helpText={helpText}>
+                <button type="button" onClick={onPrevious} disabled={currentIndex <= 1}>
+                  ◀ Previous
                 </button>
               </Tooltip>
               {(currentIssueKind === 'otherNotLast' ||

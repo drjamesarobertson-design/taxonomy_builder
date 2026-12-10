@@ -1859,17 +1859,68 @@ export default function App() {
     }
   }
 
+  // James's ask, carrying over the Import Issues panel's own fix for the identical problem
+  // (jumpToImportIssueRow): anchoring next to the flagged cell's own bounding rect could land
+  // the panel at a screen edge, covering whatever was there, on a long taxonomy or a row near
+  // either edge of the viewport. Centering over the worksheet instead sidesteps all of that —
+  // the panel's position no longer depends on any one cell's measured rect.
+  function centeredAuditAnchor(): { top: number; left: number } {
+    const panelWidth = 360; // matches .audit-panel's own width (22rem) plus a small margin
+    // Reserve enough height for the tallest realistic panel content (a two/three-line message
+    // plus its button row) — 200px wasn't enough headroom and let a longer message push the
+    // panel's own buttons below the viewport, unclickable, on a short page (James's report
+    // reproduced this exact way on a one-row taxonomy).
+    const panelMaxHeight = 300;
+    return {
+      top: Math.max(8, (window.innerHeight - panelMaxHeight) / 2),
+      left: Math.max(8, (window.innerWidth - panelWidth) / 2),
+    };
+  }
+
   /** James's report: the panel's text advanced on Resume Audit/Skip, but nothing about the
    * cursor or the grid followed — the cell that had been jumped to (Clear Error) was left
    * behind, stranded on whatever row that was, while the message went on to describe a
    * different row entirely. The fix is to make every transition onto a new current issue —
    * not just an explicit Clear Error click — scroll/focus/highlight that cell and re-anchor the
    * panel near it itself, so the panel, the highlight and the message always agree about where
-   * the problem actually is. */
-  function jumpToAuditIssue(issue: AuditIssue | null) {
+   * the problem actually is.
+   *
+   * `fallbackRowId` (James's ask, "Previous" below): when Previous steps back onto a row whose
+   * issue has since been resolved, there's no AuditIssue left to jump to, but the row itself is
+   * still worth scrolling into view and highlighting — found the same way the 'auto' kind
+   * below already finds a row's own cell with no issue.level to anchor on: its last non-blank
+   * description column. */
+  function jumpToAuditIssue(issue: AuditIssue | null, fallbackRowId?: string | null) {
     clearAuditHighlight();
     if (!issue) {
-      setAuditAnchor(null);
+      if (!fallbackRowId) {
+        setAuditAnchor(null);
+        return;
+      }
+      const row = project?.rows.find((r) => r.id === fallbackRowId);
+      let ownLevel = -1;
+      if (row) {
+        for (let i = row.descriptions.length - 1; i >= 0; i--) {
+          if ((row.descriptions[i] ?? '').trim()) {
+            ownLevel = i;
+            break;
+          }
+        }
+      }
+      if (ownLevel === -1) {
+        setAuditAnchor(null);
+        return;
+      }
+      const id = descInputId(ownLevel, fallbackRowId);
+      requestAnimationFrame(() => {
+        const input = document.getElementById(id) as HTMLInputElement | null;
+        if (!input) return;
+        input.scrollIntoView({ block: 'center' });
+        nudgeBelowStickyObstructions(input);
+        input.classList.add('audit-target-cell');
+        highlightedCellIdRef.current = id;
+        setAuditAnchor(centeredAuditAnchor());
+      });
       return;
     }
     // 'auto' (padding-symmetry): no single cell to fix by hand — the grid refuses to let a code
@@ -1909,17 +1960,7 @@ export default function App() {
       }
       input.classList.add('audit-target-cell');
       highlightedCellIdRef.current = id;
-      const rect = input.getBoundingClientRect();
-      const panelWidth = 360; // matches .audit-panel's own width (22rem) plus a small margin
-      // Reserve enough height for the tallest realistic panel content (a two/three-line
-      // message plus its button row) — 200px wasn't enough headroom and let a longer message
-      // push the panel's own buttons below the viewport, unclickable, on a short page (James's
-      // report reproduced this exact way on a one-row taxonomy).
-      const panelMaxHeight = 300;
-      setAuditAnchor({
-        top: Math.max(8, Math.min(rect.top - 10, window.innerHeight - panelMaxHeight)),
-        left: Math.min(Math.max(8, rect.right + 16), window.innerWidth - panelWidth),
-      });
+      setAuditAnchor(centeredAuditAnchor());
     });
   }
 
@@ -2262,6 +2303,28 @@ export default function App() {
   function handleAuditResume() {
     if (!audit) return;
     advanceAudit(audit.cursor);
+  }
+
+  // James's ask, carrying over the Import Issues panel's own Previous/Next navigation: a way
+  // to step back and look at an earlier row in this run, purely to review it — never a way to
+  // bypass Tranche 1's hard, non-dismissible checks (Section 6.7). It only ever moves the
+  // cursor BACKWARD to a row already walked past; continuing forward from there still goes
+  // through Clear Error/Accept/Resume Audit exactly as normal, so a row with a genuine
+  // unresolved hard issue is never silently skipped the way repeated Skips once were (see
+  // advanceAudit's own wrap-around comment). Re-derives the row's live issue fresh rather than
+  // replaying whatever it was when the walk first reached it — if it's since been fixed (by
+  // this same walk, or a manual edit elsewhere), that's shown instead, with Resume Audit
+  // continuing the walk from here.
+  function handleAuditPrevious() {
+    if (!audit || !project || audit.cursor <= 0) return;
+    const prevIndex = audit.cursor - 1;
+    const rowId = audit.originalRowIds[prevIndex];
+    const fresh = findAuditIssues(project.rows, project.settings.properCaseOnly, project.settings.paddingChar).filter(
+      (issue) => !audit.accepted.has(auditIssueKey(issue)),
+    );
+    const rowIssue = fresh.find((issue) => issue.rowId === rowId) ?? null;
+    setAudit({ ...audit, cursor: prevIndex, currentIssue: rowIssue, status: rowIssue ? 'issue' : 'resuming' });
+    jumpToAuditIssue(rowIssue, rowId);
   }
 
   // Exit Audit click: confirm first (James's ask) rather than dropping straight out — see
@@ -5080,13 +5143,22 @@ export default function App() {
           origin={audit.origin}
           currentIndex={Math.min(audit.cursor + 1, audit.originalRowIds.length)}
           originalTotal={audit.originalRowIds.length}
-          message={audit.currentIssue?.message ?? ''}
+          message={
+            audit.currentIssue?.message ??
+            // James's ask (Previous, above): reached by stepping back onto a row whose issue
+            // has since been resolved -- same "fixed, confirm or keep looking" reasoning as
+            // ImportIssuesPanel's own fallback message for the identical situation.
+            (audit.status === 'resuming' || audit.status === 'issue'
+              ? "This row no longer has an outstanding issue — Previous to look at another, or Resume Audit to continue the walk."
+              : '')
+          }
           currentIssueKind={audit.currentIssue?.kind ?? null}
           anchor={auditAnchor}
           onClearError={handleAuditClearError}
           onAccept={handleAuditAccept}
           onExit={handleAuditExit}
           onResume={handleAuditResume}
+          onPrevious={handleAuditPrevious}
           onLockFromClean={() => {
             setAudit(null);
             setLockConfirm('lock');
