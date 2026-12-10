@@ -77,6 +77,15 @@ export function isOtherOrMiscellaneousLabel(description: string): boolean {
   return /^(other|miscellaneous)\b/i.test(description.trim());
 }
 
+// James's convention (confirmed across several real files): an "END OF X" row is a fixed sentinel
+// marking the bottom of a whole branch for reporting-range purposes, never a real sibling to
+// gap-code — its code should read as all "z"s, own level included, not whatever digit/letter its
+// position in the group would otherwise get. Matched the same way as isOtherOrMiscellaneousLabel
+// (leading words only, so a description that merely mentions "end of" later doesn't count).
+export function isEndOfLabel(description: string): boolean {
+  return /^end of\b/i.test(description.trim());
+}
+
 function immediateParentIndex(rows: TaxonomyRow[], idx: number): number {
   const level = levelOf(rows[idx]);
   for (let i = idx - 1; i >= 0; i--) {
