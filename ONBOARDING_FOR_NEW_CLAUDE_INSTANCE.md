@@ -73,7 +73,7 @@ started (Stage 1 through Stage 5). It's useful background on the original intent
 **This section was out of date until 2026-10-14 — it described a fully client-side, no-backend
 app with a hardcoded login list, which stopped being true once real accounts/cloud Library
 shipped (roughly PR #180 onward, per `MASTER_BRIEFING.md`). Corrected here; if anything below
-still doesn't match the code, trust `MASTER_BRIEFING.md` (kept current as of PR #235) over this
+still doesn't match the code, trust `MASTER_BRIEFING.md` (kept current as of PR #360) over this
 file, and fix this file to match.**
 
 - **React + TypeScript**, built with **Vite**.

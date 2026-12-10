@@ -1,6 +1,6 @@
 # Taxonomy Builder — Master Briefing
 
-*Version: v 1.28*
+*Version: v 1.29*
 
 *A one-stop orientation document: what this is, what it does today, where the
 business stands, and what's still outstanding. Written for James (or anyone
@@ -8,7 +8,78 @@ he shares this with) rather than as an engineering log — for the detailed,
 round-by-round build history, see `PROGRESS.md`; for the original functional
 specification, see `CLAUDE.md`.*
 
-*Last updated: 2026-12-07 (later the same day) — **The real Taxonomy
+*Last updated: 2026-12-10 — a long working session (2026-12-08 through
+2026-12-10) covering a critical billing bug fix and a full CSV-import
+overhaul, both driven directly against James's own real taxonomy files.*
+
+**Critical fix: plan switches via the Stripe Billing Portal were silently
+not taking effect.** Root-caused together with James from a real failed
+webhook delivery payload he pulled from Stripe's own dashboard: Stripe's
+account had moved `current_period_end` off the `Subscription` object onto
+each subscription item, in a newer API version than the webhook code
+expected — so every `customer.subscription.updated` event threw and
+produced a silent 500, forever, with no visible symptom beyond "nothing
+happens when I switch plans." Fixed with a defensive fallback that reads
+the item-level field first, falls back to the subscription-level one, and
+never throws. James redeployed the function by hand and confirmed live:
+"The account level updates instantly, much better." Also shipped in this
+stretch: a clickable "upgrade" link on every plan-limit message, the
+Billing Portal opening straight onto a specific recommended tier's own
+confirm screen when one plan size clearly fits, a standing "Plan: X"
+toolbar badge, and "Log Out" moved to the very end of the toolbar.
+
+**CSV import — a full working-through of real-world messiness, three of
+James's own source files, many rounds of direct feedback.** The headline
+items: a "fill to end" sentinel-row exemption for rows like "END OF
+INCOME" (repeated filler-letter codes, e.g. `z,z,z,...`), refined twice
+against real examples until it was keyed purely on the code's own shape
+rather than the description's case/wording, which varied too much across
+James's real files to rely on; a real whole-row-wipe bug fixed, and the
+"keep the description's level" resolve choice now pads trailing codes
+with the taxonomy's own padding character rather than blanking them; a
+parser bug where one anomalous row (a single missing comma) threw off
+column detection for the WHOLE file, fixed with a safer absolute-count
+blank-spacer check; invalid code characters are now flagged per row and
+auto-fixed when they're pure overhang, instead of hard-blocking the
+entire import (an earlier hard-block attempt was explicitly rejected by
+James once he saw it live: "I need the functionality that you had
+working so well a few minutes ago"); the Import Issues step-through panel
+now stays in place after a resolve, re-centers on the worksheet instead
+of risking landing off-screen on a huge file, offers a one-click bulk
+"clear these flags" prompt after "Apply to every row with the same
+issue" (instead of closing outright and stranding fixed rows still
+flagged), and shows a plain "Processing complete" once nothing is left
+to review; "Delete Column" no longer refuses to delete a column that's
+genuinely unused but padded with the configured padding character rather
+than a literal blank, and now shows (and lets the user step through)
+exactly which rows would lose real data if deleted anyway; Ctrl+Up/Down
+in a completely empty description column now lands on the top/bottom row
+instead of appearing to do nothing; the codeless "Multi-Column
+Description Table Without Code" import now handles a trailing suffix
+column, and the normal "ERP Doctor Delimited Format" import now ALSO
+handles a file whose code columns were cleared in place, handing back
+real blank code columns to recode rather than losing them; Auto Code now
+codes any "END OF X" row (any taxonomy) as all "z"s, a fixed sentinel
+rather than a real sibling to gap-code; and a Library name collision with
+a starred Starter Sample now says so directly instead of reading as an
+ordinary same-name clash. Every fix was verified live against James's own
+real files (not just unit-level) before shipping. Full engineering detail
+in `PROGRESS.md`'s new entry for PRs #339–#360.
+
+**Also discussed, not yet actioned:** James asked, as a separate line of
+thinking, whether an AI-led "software QA lead" audit of the whole
+codebase against world-class commercial standards would be worthwhile —
+agreed it would be, but as a *fresh, context-free* review (a new subagent
+session with no memory of why any given decision was made, closer to a
+genuine outside auditor's eyes) rather than this same session reviewing
+its own work. James deliberately wants this run LATER, after a further
+round of his own refinements and a detailed end-to-end manual test pass
+of his own — specifically so the audit isn't immediately re-litigating
+things already found and fixed. A ready-to-use prompt for that future
+session was written and handed to James directly in chat (not committed
+to the repo, since it's his to run whenever he's ready).
+
+*Last updated (previous entry): 2026-12-07 (later the same day) — **The real Taxonomy
 Builder landing page is live**, alongside the pricing page, at a URL on
 `the-erp-doctor.com` (slug `taxonomy-builder-landing`) — a second
 standalone, self-contained WordPress "Custom HTML" block page, same
@@ -676,6 +747,28 @@ content actually changed** — see
 ---
 
 ## 0. Where things stand right now — read this first
+
+**2026-12-10 — a critical billing bug fixed, and a full CSV-import
+overhaul.** The Stripe Billing Portal's plan switches were silently not
+taking effect at all — root-caused with James from a real failed webhook
+payload (a Stripe API-version schema change moved `current_period_end`
+off the `Subscription` object), fixed, redeployed, confirmed working
+live ("The account level updates instantly, much better"). Separately,
+a long multi-round working session against James's own real taxonomy
+files (the Milling Master Chart and Locations exports) closed out a
+long tail of CSV-import rough edges: sentinel "END OF X" rows, a
+whole-row-wipe bug, a one-row parser miscount that threw off an entire
+file, invalid-character auto-fixing, the Import Issues step-through
+panel's positioning/staying-in-place/bulk-clear/"Processing complete"
+behaviour, Delete Column's padding-character blindness, Ctrl+Up/Down in
+a fully empty column, suffix-column handling for both codeless and
+blanked-code imports, and Auto Code's new "END OF X" sentinel handling.
+Full detail in `PROGRESS.md`'s entry for PRs #339–#360. Also: James is
+planning a further round of his own refinements plus a detailed manual
+end-to-end test pass, and THEN wants a fresh, context-free AI session to
+run a skeptical "software QA lead" audit against world-class commercial
+standards — a prompt for that was written and handed to him directly,
+deliberately not run yet.
 
 *(2026-11-25 addendum: the restored paragraphs below were found to have been
 accidentally dropped by an earlier merge-conflict resolution in this same

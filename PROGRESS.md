@@ -3891,6 +3891,192 @@ older 3-tier draft, with real "Upgrade" buttons wired in deliberately left
 for a later stage (D/F) once the visual overhaul to the agreed 4-tier
 structure happens.
 
+### Documentation gap: PRs #276 through #338 not individually logged here (noted 2026-12-10)
+This History section's own narrative entries stop at PR #274 above (PR
+#275 was itself a doc-only commit titled as closing this exact gap, but
+nothing was actually appended here afterward — a slip, not deliberate).
+Rather than leave a bare gap, here's a reconstruction from the PR titles
+and dates on GitHub (`drjamesarobertson-design/taxonomy_builder`) —
+thematic, not the full round-by-round engineering narrative the rest of
+this file gives, since no session summary survives for this stretch:
+
+- **PRs #276–#298 (2026-11-25).** Disaster recovery (a supervisor-only
+  "Export Full Backup" button), the landing-page heading restore, Stripe
+  Stage C3's remaining piece (the `stripe-webhook` Edge Function itself)
+  and Stage C4 (renewal/expiry handling, staged reminder emails) — with
+  this, Stages C1–C4 (the whole Stripe/Supabase subscription backend)
+  were complete and proven end to end. Then **Stage D in full**:
+  app-side tier enforcement — fetching live plan limits at sign-in, the
+  expired-subscription hard-block screen, numeric caps (columns, rows,
+  Library entries), Cubic Business Model workflow-type gating,
+  read-only-over-limit mode for an oversized starter sample (later
+  widened to every Library entry, not just starter samples), and the
+  Lock Taxonomy count cap — plus a run of live-testing fixes across all
+  of it (greyed-out gated buttons, clearer cap wording, Settings-dialog
+  validation-field focus, Library-cap error display). `MASTER_BRIEFING.md`
+  tracked this round by round (v1.18 through v1.21).
+- **PRs #299–#307 (2026-12-01/02).** An Insert Row gap-check fix (missed
+  existing blank rows sharing a code gap), audible beeps added to a few
+  discard-changes pop-ups, every native `alert()`/`confirm()` replaced
+  with a custom "Taxonomy Builder says" dialog (so a browser's own
+  "<domain> says" attribution — which can't be overridden — never
+  appears), code cells opted out of browser autofill/OTP-suggestion
+  heuristics, an ascending-code validation bug (wrongly applying to
+  ancestor columns) fixed, a description-less row now blocks code entry
+  with a clear message instead of silently misbehaving, and a Library
+  entry duplicate-title check was added (no such check had existed
+  before this).
+- **PRs #308–#327 (2026-12-03).** The Simple Taxonomy wizard's Numeric
+  Only choice wired through to Auto Code's own gap-coding; **Stage E**
+  (starter-sample lifecycle for paid subscribers): a paid-subscriber
+  report, starter-sample update detection with in-place replace, asking
+  a subscriber to keep-or-remove a copy whose source was un-starred or
+  deleted, and an email notification when a starter sample is updated —
+  plus fixes along the way (mnemonic-coding stranding, the items-per-
+  level warning firing one entry too early, an invisible "View Pricing"
+  link, the duplicate-title check skipping starred entries). Then a
+  30-day free trial added to Checkout Sessions; a new "My Account" page
+  (current plan, live limits, Stripe-managed upgrade/billing — later
+  moved into the top-right toolbar); a fix preventing duplicate live
+  Stripe subscriptions on a repeated Checkout; and a fix for the webhook
+  clobbering a live subscription's plan using a stale, unrelated
+  cancellation event. `MASTER_BRIEFING.md` tracked this round by round
+  (v1.22 through v1.26).
+- **PRs #328–#338 (2026-12-07/08).** The real WordPress pricing page went
+  live and the in-app Pricing panel was retired; the mobile-number field
+  now sanitizes as you type; an expired email-confirmation link is
+  detected and offered a resend; a tier-specific "Start Free Trial" click
+  now actually lands on that tier (it previously always granted a plain
+  Free account); two landing-menu text-legibility fixes. Then the
+  beginning of this round's own CSV-import work: an over-plan-limit CSV
+  import became read-only instead of silently blocking, a misaligned CSV
+  import got a step-through choice instead of a hard block, that became
+  a live floating step-through panel (the direct precursor to this
+  session's Import Issues panel, below), and a size-blocked CSV import's
+  message was sharpened to name the specific tier and mention any
+  unresolved errors.
+
+For the full engineering detail behind any of the above, `MASTER_BRIEFING.md`
+and the PR history itself are the reliable record. This file's own
+round-by-round narrative resumes properly below, starting from this
+session (PRs #339–#360), and should be kept current from here on.
+
+### Billing-portal plan switching, a critical webhook bug fix, and a full CSV-import overhaul (PRs #339–#360, 2026-12-08 through 2026-12-10)
+One long working session, across several rounds of direct back-and-forth
+with James testing against his own real taxonomy files.
+
+**Billing and account polish (PRs #339–#347).** Every plan-limit message
+gained a clickable "upgrade" link and was broken onto one sentence per
+line for readability. The Stripe Billing Portal's plan-switching was set
+up via the Stripe API directly (the Dashboard had no working click-path
+for it), opening straight onto the plan-switch screen, then onto a
+specific recommended tier's own confirm screen when one plan size clearly
+fits — named on the "Manage Subscription" button itself. An over-plan-
+limit CSV import now offers a choice and rechecks plan limits fresh
+first (closing a race where a just-completed upgrade could still read
+stale numbers). A standing "Plan: X" badge was added next to My Account;
+"Log Out" was moved to the very end of the toolbar, after Help.
+
+**Critical bug: plan switches silently not taking effect (PR #348).**
+James reported that upgrading or downgrading via the Billing Portal
+wasn't being reflected in the app at all. Root-caused together with
+James from a real failed webhook delivery payload he pulled from
+Stripe's own dashboard: Stripe's account had moved
+`current_period_end` off the `Subscription` object onto each
+subscription item in a newer API version than the webhook code
+expected, so `new Date(undefined * 1000).toISOString()` threw on every
+single `customer.subscription.updated` event — silent 500s, forever,
+with no visible symptom beyond "nothing happens." Fixed via a defensive
+`resolveCurrentPeriodEnd()` helper in `supabase/functions/stripe-webhook/
+index.ts` that tries the item-level field first, falls back to the
+subscription-level one, and returns `null` (never throws) if neither is
+present. James redeployed the function by hand and confirmed live: "The
+account level updates instantly, much better."
+
+**CSV import: three real files, round after round of real fixes
+(PRs #349–#360).** Working directly from James's own uploaded source
+files (the Milling Master Chart, ~1840 rows/7 levels; the Milling
+Locations file, 222 rows/5 levels) rather than hypothetical test cases:
+- A "fill to end" sentinel exemption (rows like "END OF INCOME" using a
+  repeated filler letter as code padding, e.g. `z,z,z,...` with only the
+  final character distinct where several such rows are siblings) was
+  added, then refined twice more against real examples, ending up keyed
+  purely on the CODE's own shape (not the description's case, which
+  varied wildly across James's own real sentinel rows) so it couldn't be
+  fooled by a mismatched heading style.
+- A real whole-row-wipe bug in the alignment-issue resolver was fixed;
+  `resolveAlignmentIssueRow`'s "keep the description's level" choice now
+  PADS the row's trailing codes with the taxonomy's own configured
+  padding character rather than blanking them outright.
+- A parser bug where one anomalous row (a single missing comma) threw
+  off the spacer-column detection for the ENTIRE file was fixed with a
+  new absolute-count `mostlyBlank()` check, replacing a ratio-based one
+  that couldn't safely tell "a one-off typo" from "a genuinely sparse
+  but real description column."
+- Invalid code characters (anything outside `.`/digits/letters) are now
+  flagged per-row and auto-fixable when they're pure overhang past a
+  row's own description level, instead of hard-blocking the whole
+  import — reversing an earlier, James-rejected attempt at a pre-import
+  hard block ("I need the functionality that you had working so well a
+  few minutes ago").
+- The Import Issues panel now stays in place after a single-row resolve
+  (instead of auto-advancing), re-centers on the worksheet instead of
+  anchoring to the flagged cell (which could land off-screen on a huge
+  file), and — after "Apply this choice to every row with the same
+  issue" — stays open on the same row and offers a one-click "Fixed N
+  rows — clear their flags too?" prompt, rather than closing outright
+  and stranding every just-fixed row still flagged pink with no way to
+  clear them in bulk.
+- Once every flagged row's flag is cleared, the panel now shows a plain
+  "Processing complete" with a single OK button, instead of continuing
+  to show per-row review controls for a row that's no longer part of
+  anything.
+- `Grid.tsx`'s "Delete Column" treated only a literal empty string as
+  "blank" for a code cell, never the project's own configured padding
+  character — a column where every row correctly held "." (fully
+  unused, by design) could never be deleted. It now counts genuinely
+  non-blank code/description rows separately and offers an informative
+  "Delete Anyway" override (naming what's there, how many rows, and
+  letting the user step through them one at a time) instead of an
+  unconditional block.
+- Ctrl+Up/Down in a description column with no non-blank cell at all
+  (a genuinely unused level) did nothing, reading as broken — it now
+  lands on the top/bottom row, matching Excel's own edge behaviour.
+- The "Multi-Column Description Table Without Code" import (no code
+  columns at all, level read off column position) now handles a
+  trailing suffix column instead of rejecting any row that has one; the
+  "ERP Doctor Delimited Format" import now ALSO handles a file whose
+  code columns were cleared in place (blanked, not removed) by falling
+  back to the same positional-level detection and handing back real,
+  blank code columns to recode by hand — rather than losing them
+  entirely, which is what the codeless import path does instead (by
+  design, for a file that never had code columns to begin with). A
+  `detectPositionalDescriptionBlock()` helper was factored out so both
+  paths share one rule.
+- Auto Code now codes an "END OF X" row (any taxonomy, not just one
+  file) as all "z"s across every level, own level included — it's a
+  fixed sentinel marking the bottom of a branch for reporting-range
+  purposes, never a real sibling to gap-code.
+- A Library name-collision with a starred Starter Sample now says so
+  directly ("it's a starred Starter Sample — it can't be overwritten
+  with this name"), rather than reading as an ordinary same-name clash
+  with the subscriber's own entry.
+
+Every fix in this stretch was verified live via Playwright against
+James's own real files before shipping (not just unit-level), following
+the same drive-to-green workflow as every other round: typecheck
+(`npx tsc -b --noEmit`), lint, build, live test, commit, PR, squash-merge,
+confirm the GitHub Pages deploy actually completed, then resync the
+working branch.
+
+James separately asked for (and received, in chat, not committed here) a
+ready-to-use prompt for a future, context-free subagent session to run a
+skeptical "software QA lead" audit of the whole codebase against
+world-class commercial standards — deliberately deferred until after a
+further round of his own refinements and a detailed end-to-end manual
+test pass, specifically so the audit isn't immediately re-litigating
+things found and fixed in the meantime.
+
 ---
 
 *Maintained alongside each PR — update the "Current status" section and add
