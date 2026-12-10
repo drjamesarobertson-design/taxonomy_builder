@@ -92,72 +92,87 @@ export default function ImportIssuesPanel({
         <span className="audit-panel-drag-dots" aria-hidden="true">⠿</span> Import Issues
       </div>
       <div className="audit-panel-body">
-        <p className="audit-panel-count">{remaining} row{remaining === 1 ? '' : 's'} still flagged</p>
-
-        {bulkClearCount !== null && (
-          <div className="import-issues-bulk-clear">
-            <p>
-              Fixed {bulkClearCount} row{bulkClearCount === 1 ? '' : 's'}. Clear their flag{bulkClearCount === 1 ? '' : 's'} too?
-            </p>
-            <div className="audit-panel-actions">
-              <button type="button" onClick={onBulkClearFlags}>
-                Clear {bulkClearCount === 1 ? 'Its' : 'Their'} Flags
-              </button>
-              <button type="button" onClick={onDismissBulkClear}>
-                Not Yet
-              </button>
-            </div>
-          </div>
-        )}
-
-        <p>
-          {issue
-            ? issue.message
-            : // James's report: shown both right after a resolve button fixes this exact row, and
-              // when stepping onto a row someone already fixed by hand -- the old wording ("isn't
-              // structurally misaligned right now") read as if nothing had ever been wrong here,
-              // not as a prompt to actually do something about the flag still showing.
-              "This row's code and description now line up — review it, then Clear Flag, or keep editing it yourself."}
-        </p>
-
-        {resolvable && (
+        {remaining === 0 ? (
+          // James's report: reaching zero still showed the per-row "review it, then Clear Flag"
+          // message and its Previous/Next/Clear Flag buttons, as if there were still something
+          // left to act on -- once every flag is cleared (stepping through one by one, or via
+          // "Apply to every row" + the bulk-clear prompt above), there's nothing left to do here
+          // but acknowledge it and close.
           <>
-            <div className="import-issues-options">
-              <button type="button" onClick={() => onResolve('keepDescriptionLevel', applyToAll)}>
-                Keep the description&rsquo;s level, fix the code
-              </button>
-              <button type="button" onClick={() => onResolve('keepCodeLevel', applyToAll)}>
-                Keep the code&rsquo;s level, move the description to match
-              </button>
-              <button type="button" onClick={() => onResolve('asIs', applyToAll)}>
-                Leave as-is
+            <p className="audit-panel-count">Processing complete</p>
+            <div className="audit-panel-actions">
+              <button type="button" onClick={onClose}>
+                OK
               </button>
             </div>
-            <label className="import-issues-apply-all">
-              <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
-              Apply this choice to every row with the same issue, not just this one
-            </label>
+          </>
+        ) : (
+          <>
+            <p className="audit-panel-count">{remaining} row{remaining === 1 ? '' : 's'} still flagged</p>
+
+            {bulkClearCount !== null && (
+              <div className="import-issues-bulk-clear">
+                <p>
+                  Fixed {bulkClearCount} row{bulkClearCount === 1 ? '' : 's'}. Clear their flag
+                  {bulkClearCount === 1 ? '' : 's'} too?
+                </p>
+                <div className="audit-panel-actions">
+                  <button type="button" onClick={onBulkClearFlags}>
+                    Clear {bulkClearCount === 1 ? 'Its' : 'Their'} Flags
+                  </button>
+                  <button type="button" onClick={onDismissBulkClear}>
+                    Not Yet
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <p>
+              {issue
+                ? issue.message
+                : // James's report: shown both right after a resolve button fixes this exact row, and
+                  // when stepping onto a row someone already fixed by hand -- the old wording ("isn't
+                  // structurally misaligned right now") read as if nothing had ever been wrong here,
+                  // not as a prompt to actually do something about the flag still showing.
+                  "This row's code and description now line up — review it, then Clear Flag, or keep editing it yourself."}
+            </p>
+
+            {resolvable && (
+              <>
+                <div className="import-issues-options">
+                  <button type="button" onClick={() => onResolve('keepDescriptionLevel', applyToAll)}>
+                    Keep the description&rsquo;s level, fix the code
+                  </button>
+                  <button type="button" onClick={() => onResolve('keepCodeLevel', applyToAll)}>
+                    Keep the code&rsquo;s level, move the description to match
+                  </button>
+                  <button type="button" onClick={() => onResolve('asIs', applyToAll)}>
+                    Leave as-is
+                  </button>
+                </div>
+                <label className="import-issues-apply-all">
+                  <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
+                  Apply this choice to every row with the same issue, not just this one
+                </label>
+              </>
+            )}
+
+            <div className="audit-panel-actions">
+              <button type="button" onClick={onClose}>
+                Close
+              </button>
+              <button type="button" onClick={onClearFlag}>
+                Clear Flag
+              </button>
+              <button type="button" onClick={onPrevious}>
+                ◀ Previous
+              </button>
+              <button type="button" onClick={onSkip}>
+                Next ▶
+              </button>
+            </div>
           </>
         )}
-
-        <div className="audit-panel-actions">
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
-          <button type="button" onClick={onClearFlag}>
-            Clear Flag
-          </button>
-          {/* remaining can now go to 0 while this panel is still open and showing the row whose
-              flag just cleared (App.tsx no longer closes the panel the instant that happens) --
-              disabled only once there's truly nothing left anywhere, not just whenever this one
-              row doesn't itself count toward "remaining" any more. */}
-          <button type="button" onClick={onPrevious} disabled={remaining === 0}>
-            ◀ Previous
-          </button>
-          <button type="button" onClick={onSkip} disabled={remaining === 0}>
-            Next ▶
-          </button>
-        </div>
       </div>
     </div>
   );

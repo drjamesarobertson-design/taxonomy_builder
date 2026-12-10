@@ -1227,12 +1227,24 @@ export default function App() {
   // a second one of the same name would genuinely collide with. Dropped here; the cap check's own
   // exclusion is untouched. `excludeId` lets a rename check against every OTHER entry without
   // tripping over its own unchanged title.
-  function libraryTitleTaken(title: string, category: LibraryCategory, excludeId?: string): boolean {
+  function findLibraryTitleCollision(title: string, category: LibraryCategory, excludeId?: string): LibraryEntry | undefined {
     const normalized = title.trim().toLowerCase();
-    if (!normalized) return false;
-    return libraryEntries.some(
+    if (!normalized) return undefined;
+    return libraryEntries.find(
       (e) => e.id !== excludeId && e.category === category && e.project.title.trim().toLowerCase() === normalized,
     );
+  }
+
+  // James's report: the plain "choose a different name" message read as if an ordinary entry of
+  // his own happened to share this name -- when the collision is actually a starred Starter
+  // Sample (⭐, LibrarySidebar's own icon/terminology), the real reason is that it can't be
+  // overwritten at all, which is worth saying outright rather than leaving him to guess why
+  // renaming is the only way forward.
+  function libraryTitleCollisionMessage(entry: LibraryEntry, title: string, category: LibraryCategory): string {
+    if (entry.isStarterSample) {
+      return `"${title}" under ${category} is a starred Starter Sample — it can't be overwritten with this name. Please give another name.`;
+    }
+    return `You already have a Library entry named "${title}" under ${category}. Choose a different name.`;
   }
 
   function closeLibraryCapDialogs() {
@@ -1253,8 +1265,9 @@ export default function App() {
       return;
     }
     const title = libraryNamePrompt.trim() || project.title;
-    if (libraryTitleTaken(title, libraryCategoryPrompt)) {
-      setLibraryFormError(`You already have a Library entry named "${title}" under ${libraryCategoryPrompt}. Choose a different name.`);
+    const collision = findLibraryTitleCollision(title, libraryCategoryPrompt);
+    if (collision) {
+      setLibraryFormError(libraryTitleCollisionMessage(collision, title, libraryCategoryPrompt));
       return;
     }
     const namedProject = { ...project, title };
@@ -1306,8 +1319,13 @@ export default function App() {
     const category = linkedEntry?.category ?? LIBRARY_CATEGORIES[0];
     const { project: versioned, versionLabel } = bumpFileVersion(project, 'library');
     const newTitle = `${stripLibraryVersionSuffix(versioned.title)}${versionLabel}`;
-    if (libraryTitleTaken(newTitle, category, currentLibraryEntryId)) {
-      setLibraryFormError(`You already have a Library entry named "${newTitle}" under ${category}. Rename that entry first, then try New Version again.`);
+    const versionCollision = findLibraryTitleCollision(newTitle, category, currentLibraryEntryId);
+    if (versionCollision) {
+      setLibraryFormError(
+        versionCollision.isStarterSample
+          ? `"${newTitle}" under ${category} is a starred Starter Sample — it can't be overwritten with this name. Please give another name.`
+          : `You already have a Library entry named "${newTitle}" under ${category}. Rename that entry first, then try New Version again.`,
+      );
       return;
     }
     const newProject = { ...versioned, title: newTitle };
